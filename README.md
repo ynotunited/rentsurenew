@@ -1,36 +1,121 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# RentSure
+
+A comprehensive rental platform with backend API and frontend web application.
+
+## Project Structure
+
+```
+rentsure/
+├── backend/           # NestJS/Express API (@rentsure/api)
+├── frontend/          # React + Vite web app (@rentsure/web)
+│   └── packages/
+│       └── design-tokens/  # Shared design tokens (@rentsure/design-tokens)
+├── package.json       # Root workspace configuration
+└── README.md
+```
 
 ## Getting Started
 
-First, run the development server:
+### Prerequisites
+
+- Node.js >= 20.0.0
+- npm >= 10.0.0
+- PostgreSQL (for backend)
+
+### Installation
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+# Install all dependencies
+npm install
+
+# Generate Prisma client
+npm run prisma:gen
+
+# Run database migrations
+npm run prisma:migrate
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+### Development
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```bash
+# Start both backend and frontend concurrently
+npm run dev
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+# Start only backend
+npm run dev:backend
 
-## Learn More
+# Start only frontend
+npm run dev:frontend
+```
 
-To learn more about Next.js, take a look at the following resources:
+### Building
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+```bash
+# Build all workspaces
+npm run build
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+# Build only backend
+npm run build:backend
 
-## Deploy on Vercel
+# Build only frontend
+npm run build:frontend
+```
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+### Database Commands
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+```bash
+# Run migrations
+npm run prisma:migrate
+
+# Push schema changes (development)
+npm run db:push
+
+# Open Prisma Studio
+npm run db:studio
+```
+
+## Workspaces
+
+### Backend (`@rentsure/api`)
+
+- **Framework**: Express.js with TypeScript
+- **Database**: PostgreSQL with Prisma ORM
+- **Authentication**: JWT-based
+- **Port**: 3001 (default)
+
+### Frontend (`@rentsure/web`)
+
+- **Framework**: React 19 with TypeScript
+- **Build Tool**: Vite 7
+- **Styling**: Tailwind CSS 4
+- **UI Components**: Radix UI + shadcn/ui patterns
+- **State Management**: TanStack Query
+- **Routing**: React Router 7
+
+### Design Tokens (`@rentsure/design-tokens`)
+
+Shared design tokens (colors, spacing, typography) used by the frontend.
+
+## Environment Variables
+
+### Backend
+
+Copy `backend/.env.example` to `backend/.env` and configure:
+
+```env
+DATABASE_URL="postgresql://user:password@localhost:5432/rentsure"
+JWT_SECRET="your-jwt-secret"
+PORT=3001
+```
+
+### Frontend
+
+Copy `frontend/.env.example` to `frontend/.env` and configure:
+
+```env
+VITE_API_URL="http://localhost:3001"
+```
+
+## License
+
+Private - RentSure Project
