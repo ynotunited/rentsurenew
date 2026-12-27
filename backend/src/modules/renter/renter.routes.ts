@@ -17,7 +17,7 @@ import {
   requestLandlordReference,
   updateRenterProfile
 } from "./renter.service";
-import { createRenterProfileActivationPaymentSession, createRenterRentScorePaymentSession, getAccountRentScorePaymentReceipt, getRenterProfileActivationStatus, listAccountRentScorePayments, verifyRenterRentScorePayment } from "../score-payments/score-payments.service";
+import { createRenterProfileActivationPaymentSession, createRenterRentScorePaymentSession, getAccountRentScorePaymentReceipt, getRenterProfileActivationStatus, listAccountRentScorePayments, requestAccountRentScoreRefund, verifyRenterRentScorePayment } from "../score-payments/score-payments.service";
 import { refreshDojahNinVerification, startDojahNinVerification } from "../identity-verification/dojah.service";
 
 const router = Router();
@@ -364,6 +364,16 @@ router.get("/renter/rent-score/payments/:paymentId/receipt", async (req, res, ne
     const paymentId = z.string().uuid().parse(req.params.paymentId);
     res.json(await getAccountRentScorePaymentReceipt(req.user!.userId, paymentId));
   } catch (error) { next(error instanceof z.ZodError ? new AppError("Invalid payment receipt", 400, "VALIDATION_ERROR") : error); }
+});
+
+router.post("/renter/rent-score/payments/:paymentId/refund-requests", async (req, res, next) => {
+  try {
+    const paymentId = z.string().uuid().parse(req.params.paymentId);
+    const body = z.object({ reason: z.string().trim().min(5).max(500) }).parse(req.body);
+    res.status(201).json(await requestAccountRentScoreRefund({ publicAccountId: req.user!.userId, paymentId, reason: body.reason }));
+  } catch (error) {
+    next(error instanceof z.ZodError ? new AppError(error.issues[0]?.message ?? "Invalid refund request", 400, "VALIDATION_ERROR") : error);
+  }
 });
 
 router.get("/renter/share-recipient-search", async (req, res, next) => {

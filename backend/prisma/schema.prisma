@@ -186,6 +186,14 @@ enum RentScorePaymentStatus {
   CANCELLED
 }
 
+enum RentScoreRefundStatus {
+  REQUESTED
+  PROCESSING
+  REFUNDED
+  FAILED
+  DECLINED
+}
+
 enum LandlordReferenceRequestStatus {
   PENDING
   COMPLETED
@@ -222,6 +230,7 @@ model User {
   auditLogs       AuditLog[]
   confirmedRentScorePayments RentScorePayment[] @relation("RentScorePaymentConfirmedBy")
   reportApprovedRentScorePayments RentScorePayment[] @relation("RentScorePaymentReportApprovedBy")
+  reviewedRentScoreRefundRequests RentScoreRefundRequest[] @relation("RentScoreRefundReviewer")
   rentScoreEvents RentScoreEvent[]
   createdRentScoreOverrides RentScoreOverride[] @relation("RentScoreOverrideCreatedBy")
   reviewedIdentityAccounts PublicAccount[] @relation("PublicAccountIdentityReviewedBy")
@@ -291,6 +300,7 @@ model PublicAccount {
   requestedScores    ScoreRequest[]            @relation("ScoreRequestRequester")
   forwardedScores    ScoreRequest[]            @relation("ScoreRequestForwardedTo")
   rentScorePayments  RentScorePayment[]        @relation("RentScorePaymentRequestedBy")
+  rentScoreRefundRequests RentScoreRefundRequest[] @relation("RentScoreRefundRequester")
   paymentSchedules   PaymentSchedule[]         @relation("PaymentScheduleCreator")
   initiatedPaymentConfirmations PaymentSchedule[] @relation("PaymentScheduleInitiatedBy")
   confirmedPaymentSchedules PaymentSchedule[]  @relation("PaymentScheduleConfirmedBy")
@@ -788,11 +798,35 @@ model RentScorePayment {
   confirmedBy          User?                    @relation("RentScorePaymentConfirmedBy", fields: [confirmedByUserId], references: [id], onDelete: SetNull)
   reportApprovedBy     User?                    @relation("RentScorePaymentReportApprovedBy", fields: [reportApprovedByUserId], references: [id], onDelete: SetNull)
   scoreRequest         ScoreRequest?            @relation(fields: [scoreRequestId], references: [id], onDelete: SetNull)
+  refundRequest        RentScoreRefundRequest?
 
   @@index([proposedRenterId, createdAt])
   @@index([requestedByAccountId, createdAt])
   @@index([status, createdAt])
   @@index([reportApprovedAt, createdAt])
+}
+
+model RentScoreRefundRequest {
+  id                   String                @id @default(uuid())
+  paymentId            String                @unique
+  requestedByAccountId String
+  reviewedByUserId     String?
+  status               RentScoreRefundStatus @default(REQUESTED)
+  reason               String                @db.VarChar(500)
+  adminNote            String?               @db.VarChar(500)
+  providerReference    String?               @db.VarChar(160)
+  requestedAt          DateTime              @default(now())
+  reviewedAt           DateTime?
+  refundedAt           DateTime?
+  createdAt            DateTime              @default(now())
+  updatedAt            DateTime              @updatedAt
+
+  payment     RentScorePayment @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  requestedBy PublicAccount    @relation("RentScoreRefundRequester", fields: [requestedByAccountId], references: [id], onDelete: Cascade)
+  reviewedBy  User?            @relation("RentScoreRefundReviewer", fields: [reviewedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+  @@index([requestedByAccountId, createdAt])
 }
 
 model PaymentSchedule {

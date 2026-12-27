@@ -6,7 +6,7 @@ import { writeAuditLog } from "../../common/audit/audit";
 import { requireAuth } from "../../middleware/auth.middleware";
 import { requireRole } from "../../middleware/role.middleware";
 import { listDojahVerificationAttemptsForAdmin } from "../identity-verification/dojah.service";
-import { listAdminRentScorePayments } from "../score-payments/score-payments.service";
+import { listAdminRentScorePayments, listAdminRentScoreRefundRequests, updateAdminRentScoreRefundRequest } from "../score-payments/score-payments.service";
 import {
   listAdminLandlordAgentActivities,
   listAdminRenterActivities,
@@ -35,6 +35,26 @@ const router = Router();
 
 router.get("/admin/payment-transactions", requireAuth, requireRole("ADMIN"), async (_req, res, next) => {
   try { res.json(await listAdminRentScorePayments()); } catch (error) { next(error); }
+});
+
+router.get("/admin/payment-refunds", requireAuth, requireRole("ADMIN"), async (_req, res, next) => {
+  try { res.json(await listAdminRentScoreRefundRequests()); } catch (error) { next(error); }
+});
+
+router.patch("/admin/payment-refunds/:refundRequestId", requireAuth, requireRole("ADMIN"), async (req, res, next) => {
+  try {
+    const refundRequestId = z.string().uuid().parse(req.params.refundRequestId);
+    const body = z.object({
+      action: z.enum(["PROCESSING", "REFUNDED", "FAILED", "DECLINED"]),
+      providerReference: z.string().trim().min(3).max(160).optional(),
+      adminNote: z.string().trim().max(500).optional()
+    }).parse(req.body);
+    const result = await updateAdminRentScoreRefundRequest({ adminUserId: req.user!.userId, refundRequestId, ...body });
+    await writeAuditLog({ req, action: `RENT_SCORE_REFUND_${body.action}`, entity: "RentScoreRefundRequest", entityId: refundRequestId, meta: { providerReference: result.refundRequest.providerReference, note: body.adminNote ?? null } });
+    res.json(result);
+  } catch (error) {
+    next(error instanceof z.ZodError ? new AppError(error.issues[0]?.message ?? "Invalid refund review payload", 400, "VALIDATION_ERROR") : error);
+  }
 });
 
 const publicAccountStatusSchema = z.enum(["UNVERIFIED", "ACTIVE", "DISABLED"]);

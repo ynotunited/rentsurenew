@@ -1187,6 +1187,14 @@ function paymentHistoryItem(payment: {
   reportApprovedAt: Date | null;
   createdAt: Date;
   metadata: Prisma.JsonValue | null;
+  refundRequest?: {
+    id: string;
+    status: string;
+    reason: string;
+    providerReference: string | null;
+    requestedAt: Date;
+    refundedAt: Date | null;
+  } | null;
   requestedBy: { id: string; accountType: string; firstName: string; lastName: string; organizationName: string | null; email: string };
   proposedRenter: { id: string; firstName: string; lastName: string; organizationName: string | null; email: string; property: { id: string; name: string; address: string; city: string; state: string } } | null;
 }) {
@@ -1204,6 +1212,14 @@ function paymentHistoryItem(payment: {
     reportApprovedAt: payment.reportApprovedAt,
     createdAt: payment.createdAt,
     purpose: asRecord(payment.metadata)?.purpose === "PROFILE_ACTIVATION" ? "PROFILE_ACTIVATION" : "RENT_SCORE_REPORT",
+    refundRequest: payment.refundRequest ? {
+      id: payment.refundRequest.id,
+      status: payment.refundRequest.status,
+      reason: payment.refundRequest.reason,
+      providerReference: payment.refundRequest.providerReference,
+      requestedAt: payment.refundRequest.requestedAt,
+      refundedAt: payment.refundRequest.refundedAt
+    } : null,
     account: {
       id: payment.requestedBy.id,
       type: payment.requestedBy.accountType,
@@ -1228,7 +1244,8 @@ function paymentHistoryItem(payment: {
 
 const paymentHistoryInclude = {
   requestedBy: { select: { id: true, accountType: true, firstName: true, lastName: true, organizationName: true, email: true } },
-  proposedRenter: { select: { id: true, firstName: true, lastName: true, organizationName: true, email: true, property: { select: { id: true, name: true, address: true, city: true, state: true } } } }
+  proposedRenter: { select: { id: true, firstName: true, lastName: true, organizationName: true, email: true, property: { select: { id: true, name: true, address: true, city: true, state: true } } } },
+  refundRequest: { select: { id: true, status: true, reason: true, providerReference: true, requestedAt: true, refundedAt: true } }
 } as const;
 
 export async function listAccountRentScorePayments(publicAccountId: string) {
@@ -1248,6 +1265,90 @@ export async function getAccountRentScorePaymentReceipt(publicAccountId: string,
   });
   if (!payment) throw new AppError("Confirmed payment receipt not found", 404, "PAYMENT_RECEIPT_NOT_FOUND");
   return paymentHistoryItem(payment);
+}
+
+export async function requestAccountRentScoreRefund(input: { publicAccountId: string; paymentId: string; reason: string }) {
+  const request = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "RentScorePayment" WHERE "id" = ${input.paymentId} FOR UPDATE`;
+    const payment = await tx.rentScorePayment.findFirst({
+      where: { id: input.paymentId, requestedByAccountId: input.publicAccountId, status: "SUCCEEDED" },
+      select: { id: true }
+    });
+    if (!payment) throw new AppError("Confirmed payment not found", 404, "RENT_SCORE_PAYMENT_NOT_FOUND");
+    const existing = await tx.rentScoreRefundRequest.findUnique({ where: { paymentId: payment.id }, select: { id: true } });
+    if (existing) throw new AppError("A refund request already exists for this payment", 409, "REFUND_REQUEST_EXISTS");
+    return tx.rentScoreRefundRequest.create({
+      data: { paymentId: payment.id, requestedByAccountId: input.publicAccountId, reason: input.reason.trim() },
+      select: { id: true, status: true, reason: true, requestedAt: true }
+    });
+  });
+  return { refundRequest: request };
+}
+
+export async function listAdminRentScoreRefundRequests() {
+  const requests = await prisma.rentScoreRefundRequest.findMany({
+    include: { payment: { include: paymentHistoryInclude }, requestedBy: { select: { id: true, accountType: true, firstName: true, lastName: true, organizationName: true, email: true } } },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    take: 250
+  });
+  return { items: requests.map((item) => ({
+    id: item.id,
+    status: item.status,
+    reason: item.reason,
+    adminNote: item.adminNote,
+    providerReference: item.providerReference,
+    requestedAt: item.requestedAt,
+    reviewedAt: item.reviewedAt,
+    refundedAt: item.refundedAt,
+    requestedBy: {
+      id: item.requestedBy.id,
+      type: item.requestedBy.accountType,
+      name: item.requestedBy.organizationName || `${item.requestedBy.firstName} ${item.requestedBy.lastName}`.trim(),
+      email: item.requestedBy.email
+    },
+    payment: paymentHistoryItem(item.payment)
+  })) };
+}
+
+export async function updateAdminRentScoreRefundRequest(input: {
+  adminUserId: string;
+  refundRequestId: string;
+  action: "PROCESSING" | "REFUNDED" | "FAILED" | "DECLINED";
+  providerReference?: string;
+  adminNote?: string;
+}) {
+  const providerReference = input.providerReference?.trim() || null;
+  const adminNote = input.adminNote?.trim() || null;
+  return prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "RentScoreRefundRequest" WHERE "id" = ${input.refundRequestId} FOR UPDATE`;
+    const refund = await tx.rentScoreRefundRequest.findUnique({ where: { id: input.refundRequestId }, select: { id: true, status: true, providerReference: true } });
+    if (!refund) throw new AppError("Refund request not found", 404, "REFUND_REQUEST_NOT_FOUND");
+
+    if (input.action === "PROCESSING") {
+      if (refund.status !== "REQUESTED" && refund.status !== "FAILED") throw new AppError("This refund request cannot be moved to processing", 409, "REFUND_STATE_CONFLICT");
+      if (!providerReference) throw new AppError("Enter the refund reference returned by the payment provider", 400, "REFUND_REFERENCE_REQUIRED");
+    } else if (input.action === "DECLINED") {
+      if (refund.status !== "REQUESTED") throw new AppError("Only a new refund request can be declined", 409, "REFUND_STATE_CONFLICT");
+      if (!adminNote) throw new AppError("Add a reason before declining this request", 400, "REFUND_REVIEW_NOTE_REQUIRED");
+    } else {
+      if (refund.status !== "PROCESSING" || !refund.providerReference) throw new AppError("The refund must be processing with a provider reference first", 409, "REFUND_STATE_CONFLICT");
+      if (input.action === "FAILED" && !adminNote) throw new AppError("Add a reason before marking the refund failed", 400, "REFUND_REVIEW_NOTE_REQUIRED");
+    }
+
+    const updated = await tx.rentScoreRefundRequest.update({
+      where: { id: refund.id },
+      data: {
+        status: input.action,
+        providerReference: input.action === "PROCESSING" ? providerReference : undefined,
+        adminNote: input.adminNote !== undefined ? adminNote : undefined,
+        reviewedByUserId: input.adminUserId,
+        reviewedAt: new Date(),
+        refundedAt: input.action === "REFUNDED" ? new Date() : null
+      },
+      select: { id: true, status: true, providerReference: true, adminNote: true, reviewedAt: true, refundedAt: true }
+    });
+    return { refundRequest: updated };
+  });
 }
 
 export async function listAdminRentScorePayments() {

@@ -108,7 +108,7 @@ Integrate Paystack, Flutterwave and Monnify.
 - [x] Implement pending, successful, failed and cancelled states.
 - [x] Add Rent Score transaction history to renter and property payment workspaces, with account scoped API reads.
 - [x] Add downloadable payment receipts for server confirmed transactions, using stored payment references and confirmation timestamps.
-- [ ] Implement appropriate refund and reversal handling.
+- [x] Add an account-scoped refund request and admin review trail. Keep the original successful payment intact; record processing, confirmed, failed, and declined states separately. Admins must use the provider’s own refund flow and verify the result before marking it refunded.
 - [x] Add an admin transaction view with provider references, account/renter/property context, amount, and gateway state.
 - [!] Add tests for successful payments, failed payments, invalid signatures, duplicate webhooks and amount mismatches. Signature tests pass; the mocked persistence/payment-flow suite is blocked by unavailable local PostgreSQL.
 
@@ -164,6 +164,8 @@ Integrate Paystack, Flutterwave and Monnify.
 - The backend now validates the full authoritative Dojah result before activation: completed lifecycle, positive overall status, NIN government-data check, and selfie check. Production webhook events trigger a server-side result refresh before status is applied.
 - Verification this step: API lint passed and frontend production build passed. Identity and full journey integration checks remain blocked by the local PostgreSQL connection; live Dojah checks also require provider credentials.
 - Files changed in this progress: identity verification service and test script, renter identity API client and profile UI, payment activation/history/admin transaction files, sidebar/routes, backend environment config, and `todo.md`.
+- Added full refund requests for confirmed payments, account-scoped request submission, and an admin review queue with processing, confirmed, failed, and declined states. The app stores the provider refund reference and audit trail; admins verify and execute the transfer in the provider dashboard before confirming it in RentSure. The app does not move funds.
+- A separate refund table and migration are ready. This workspace’s Prisma `.env` points to `localhost:5432`, which is unreachable here; applying the migration to the Neon deployment database and deploying this feature remain blocked until that database connection is available.
 
 ## Phase 4: Renter Profile Activation
 
@@ -185,7 +187,7 @@ Implementation:
 - [x] Activate the profile only after Dojah production reports a completed NIN check with a positive overall result and passing government-data and selfie checks.
 - [x] Preserve activation payment status and let renters retry NIN verification after a failed or unavailable sandbox session without paying again.
 - [x] Implement safe retry after verification failure without charging again.
-- [ ] Implement support and refund handling.
+- [x] Implement refund support requests and admin reconciliation tracking. Provider dashboard execution and confirmed status are required; no automatic refund transfer is exposed in the app.
 - [x] Prevent duplicate profile activation payments using an account lock and confirmed payment check.
 - [x] Prevent repeated charges for an already NIN-verified renter.
 - [x] Display activation payment and verification progress.

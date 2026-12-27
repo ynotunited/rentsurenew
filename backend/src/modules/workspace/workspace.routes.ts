@@ -29,7 +29,7 @@ import {
   updateWorkspaceProfile,
   updateWorkspacePaymentSchedule
 } from "./workspace.service";
-import { createRentScorePaymentSession, getAccountRentScorePaymentReceipt, listAccountRentScorePayments, verifyRentScorePayment } from "../score-payments/score-payments.service";
+import { createRentScorePaymentSession, getAccountRentScorePaymentReceipt, listAccountRentScorePayments, requestAccountRentScoreRefund, verifyRentScorePayment } from "../score-payments/score-payments.service";
 
 const router = Router();
 
@@ -458,6 +458,16 @@ router.get("/workspace/score-payments/:paymentId/receipt", async (req, res, next
     const paymentId = z.string().uuid().parse(req.params.paymentId);
     res.json(await getAccountRentScorePaymentReceipt(req.user!.userId, paymentId));
   } catch (error) { next(error instanceof z.ZodError ? new AppError("Invalid payment receipt", 400, "VALIDATION_ERROR") : error); }
+});
+
+router.post("/workspace/score-payments/:paymentId/refund-requests", async (req, res, next) => {
+  try {
+    const paymentId = z.string().uuid().parse(req.params.paymentId);
+    const body = z.object({ reason: z.string().trim().min(5).max(500) }).parse(req.body);
+    res.status(201).json(await requestAccountRentScoreRefund({ publicAccountId: req.user!.userId, paymentId, reason: body.reason }));
+  } catch (error) {
+    next(error instanceof z.ZodError ? new AppError(error.issues[0]?.message ?? "Invalid refund request", 400, "VALIDATION_ERROR") : error);
+  }
 });
 
 router.post("/workspace/queue/:proposedRenterId/decision", async (req, res, next) => {
