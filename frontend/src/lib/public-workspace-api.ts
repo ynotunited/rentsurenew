@@ -769,3 +769,46 @@ export function confirmWorkspacePaymentSchedule(
     body: JSON.stringify(input || {})
   });
 }
+
+export type WorkspaceProfileAccessRequest = {
+  id: string;
+  reason: string;
+  status: "REQUESTED" | "APPROVED" | "REJECTED" | "REVOKED" | "EXPIRED";
+  requestedAt: string;
+  respondedAt?: string | null;
+  expiresAt?: string | null;
+  lastAccessedAt?: string | null;
+  renter: { id: string; name: string };
+};
+
+export type SharedRenterProfile = {
+  generatedAt: string;
+  expiresAt: string;
+  renter: {
+    name: string;
+    email: string;
+    phone: string;
+    city: string;
+    state: string;
+    address: string;
+    employmentType: string | null;
+    employmentYears: number | null;
+    residenceMoveCount5y: number | null;
+    identity: { status: string; verificationType: string | null; verifiedAt: string | null };
+    updatedAt: string;
+  };
+  rentScore: { summary: { score: number; maxScore: number; scoreBand: string }; breakdown: Array<{ ruleId: string; name: string; contribution: number }> };
+  rentalActivity: Array<{ id: string; status: string; decision: string | null; property: { name: string; city: string; state: string } }>;
+};
+
+export function requestWorkspaceRenterProfileAccess(input: { renterEmail: string; reason: string }) {
+  return apiFetch<{ submitted: true }>("/api/workspace/profile-access-requests", { method: "POST", body: JSON.stringify(input) });
+}
+
+export function getWorkspaceProfileAccessRequests() {
+  return apiFetch<{ items: WorkspaceProfileAccessRequest[] }>("/api/workspace/profile-access-requests");
+}
+
+export function getSharedRenterProfile(requestId: string) {
+  return apiFetch<SharedRenterProfile>(`/api/workspace/profile-access-requests/${encodeURIComponent(requestId)}/profile`);
+}

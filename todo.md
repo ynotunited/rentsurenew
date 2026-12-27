@@ -197,19 +197,19 @@ Implementation:
 ## Phase 5: Reusable RentSure Profile
 
 - [x] Ensure every renter account has one reusable RentSure Profile backed by its `PublicAccount` record.
-- [ ] Prevent duplicate profiles for the same renter.
+- [!] Prevent duplicate profiles for the same renter. RentSure keeps one profile per `PublicAccount` and unique email, but it does not persist a stable provider identity identifier that can safely detect the same person registering with a different email. Add this only with a provider-supported stable reference and a reviewed privacy/retention policy; never deduplicate on unverified self-submitted NIN/BVN.
 - [x] Include identity verification status.
 - [x] Include Rent Score and available score breakdown.
 - [ ] Include rental history where available.
 - [x] Distinguish verified identity status from renter-submitted profile details.
 - [x] Display profile last-updated date.
 - [x] Allow renters to view their profile details, identity status, Rent Score breakdown and available linked rental activity.
-- [ ] Allow renters to share their profile securely.
-- [ ] Allow renters to approve or reject access requests.
-- [ ] Allow renters to revoke future access where supported.
-- [ ] Display access-request history.
-- [ ] Record consent and access events.
-- [ ] Ensure the profile can be reused across multiple rental applications.
+- [x] Allow renters to share their profile securely through an explicit per-recipient request and approval flow.
+- [x] Allow renters to approve or reject access requests.
+- [x] Allow renters to revoke future access; requester reads are checked on every request and expire after 30 days.
+- [x] Display access-request history, including approval, rejection, revocation, expiry and reads.
+- [x] Record consent and access events in a dedicated append-only event table.
+- [x] Ensure the same profile can be shared with multiple property teams and reused across rental applications.
 
 ## Phase 6: Landlord and Agent Report Credits
 
@@ -240,12 +240,12 @@ Pricing:
 
 ## Phase 7: Renter Consent and Report Access
 
-- [ ] Allow landlords/agents to initiate report requests through an authorized renter-sharing mechanism.
-- [ ] Notify renters of access requests.
-- [ ] Show requester identity and reason for requesting access.
-- [ ] Allow renters to approve or reject requests.
-- [ ] Validate renter consent on the backend.
-- [ ] Validate landlord/agent permissions.
+- [x] Allow landlords/agents to initiate profile access requests through the renter consent flow.
+- [x] Notify renters of access requests.
+- [x] Show requester identity and reason for requesting access.
+- [x] Allow renters to approve or reject requests.
+- [x] Validate renter consent on the backend for each profile read.
+- [x] Validate landlord/agent permissions.
 - [ ] Check available report credits.
 - [ ] Generate the detailed report after authorization.
 - [ ] Consume one credit only after successful report generation.
@@ -282,15 +282,15 @@ Use the existing RentSure design system. Do not redesign unrelated sections.
 
 ### Renter dashboard
 
-- [ ] Profile activation status.
-- [ ] NIN verification progress.
-- [ ] Payment status.
-- [ ] RentSure Profile.
-- [ ] Rent Score and breakdown.
-- [ ] Profile sharing.
-- [ ] Access requests.
-- [ ] Access history.
-- [ ] Payment history.
+- [x] Profile activation status.
+- [x] NIN verification progress.
+- [x] Payment status.
+- [x] RentSure Profile.
+- [x] Rent Score and breakdown.
+- [x] Profile sharing.
+- [x] Access requests.
+- [x] Access history.
+- [x] Payment history.
 
 ### Landlord/agent dashboard
 
@@ -298,7 +298,7 @@ Use the existing RentSure design system. Do not redesign unrelated sections.
 - [ ] Buy report credits.
 - [ ] Purchase history.
 - [ ] Request detailed renter reports.
-- [ ] Pending access requests.
+- [x] Pending access requests.
 - [ ] Generated reports.
 - [ ] Report history.
 - [ ] Credit usage history.

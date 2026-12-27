@@ -30,6 +30,7 @@ import {
   updateWorkspacePaymentSchedule
 } from "./workspace.service";
 import { createRentScorePaymentSession, getAccountRentScorePaymentReceipt, listAccountRentScorePayments, requestAccountRentScoreRefund, verifyRentScorePayment } from "../score-payments/score-payments.service";
+import { getRenterProfileForRequester, listRequesterProfileAccess, requestRenterProfileAccess } from "../profile-access/profile-access.service";
 
 const router = Router();
 
@@ -250,6 +251,26 @@ router.get("/workspace/overview", async (req, res, next) => {
   } catch (error) {
     next(error);
   }
+});
+
+router.get("/workspace/profile-access-requests", async (req, res, next) => {
+  try { res.json(await listRequesterProfileAccess(req.user!.userId)); } catch (error) { next(error); }
+});
+
+router.post("/workspace/profile-access-requests", async (req, res, next) => {
+  try {
+    const body = z.object({ renterEmail: z.string().trim().email().max(320), reason: z.string().trim().min(5).max(500) }).parse(req.body);
+    res.status(202).json(await requestRenterProfileAccess({ requesterAccountId: req.user!.userId, ...body }));
+  } catch (error) {
+    next(error instanceof z.ZodError ? new AppError(error.issues[0]?.message ?? "Invalid profile access request", 400, "VALIDATION_ERROR") : error);
+  }
+});
+
+router.get("/workspace/profile-access-requests/:requestId/profile", async (req, res, next) => {
+  try {
+    const requestId = z.string().uuid().parse(req.params.requestId);
+    res.json(await getRenterProfileForRequester({ requesterAccountId: req.user!.userId, requestId }));
+  } catch (error) { next(error instanceof z.ZodError ? new AppError("Invalid profile access request", 400, "VALIDATION_ERROR") : error); }
 });
 
 router.get("/workspace/properties", async (req, res, next) => {

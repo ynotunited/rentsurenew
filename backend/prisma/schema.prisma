@@ -145,6 +145,23 @@ enum RenterScoreShareRecipientType {
   AGENT
 }
 
+enum RenterProfileAccessStatus {
+  REQUESTED
+  APPROVED
+  REJECTED
+  REVOKED
+  EXPIRED
+}
+
+enum RenterProfileAccessEventType {
+  REQUESTED
+  APPROVED
+  REJECTED
+  REVOKED
+  ACCESSED
+  EXPIRED
+}
+
 enum PublicDocumentType {
   PASSPORT_PHOTO
   IDENTITY_DOCUMENT
@@ -308,6 +325,9 @@ model PublicAccount {
   proposedRenterActivities ProposedRenterActivity[] @relation("ProposedRenterActivityActor")
   sentRentScoreShares RenterScoreShare[]       @relation("RenterScoreSharesSent")
   receivedRentScoreShares RenterScoreShare[]   @relation("RenterScoreSharesReceived")
+  profileAccessAsRenter RenterProfileAccessRequest[] @relation("RenterProfileAccessRenter")
+  profileAccessAsRequester RenterProfileAccessRequest[] @relation("RenterProfileAccessRequester")
+  profileAccessEvents RenterProfileAccessEvent[] @relation("RenterProfileAccessEventActor")
   documents          PublicAccountDocument[]   @relation("PublicAccountDocuments")
   notifications      PublicAccountNotification[]
   landlordReferenceRequestsSent LandlordReferenceRequest[] @relation("LandlordReferenceRequestRenter")
@@ -602,6 +622,44 @@ model RenterScoreShare {
   @@index([publicAccountId, createdAt])
   @@index([recipientEmail, createdAt])
   @@index([recipientAccountId])
+}
+
+model RenterProfileAccessRequest {
+  id                 String                    @id @default(uuid())
+  renterAccountId    String
+  requesterAccountId String
+  reason             String                    @db.VarChar(500)
+  status             RenterProfileAccessStatus @default(REQUESTED)
+  requestedAt        DateTime                  @default(now())
+  respondedAt        DateTime?
+  expiresAt          DateTime?
+  revokedAt          DateTime?
+  lastAccessedAt     DateTime?
+  createdAt          DateTime                  @default(now())
+  updatedAt          DateTime                  @updatedAt
+
+  renter    PublicAccount               @relation("RenterProfileAccessRenter", fields: [renterAccountId], references: [id], onDelete: Cascade)
+  requester PublicAccount               @relation("RenterProfileAccessRequester", fields: [requesterAccountId], references: [id], onDelete: Cascade)
+  events    RenterProfileAccessEvent[]
+
+  @@index([renterAccountId, status, requestedAt])
+  @@index([requesterAccountId, status, requestedAt])
+  @@index([expiresAt, status])
+}
+
+model RenterProfileAccessEvent {
+  id             String                         @id @default(uuid())
+  requestId      String
+  actorAccountId String?
+  eventType      RenterProfileAccessEventType
+  metadata       Json?
+  createdAt      DateTime                       @default(now())
+
+  request RenterProfileAccessRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  actor   PublicAccount?             @relation("RenterProfileAccessEventActor", fields: [actorAccountId], references: [id], onDelete: SetNull)
+
+  @@index([requestId, createdAt])
+  @@index([actorAccountId, createdAt])
 }
 
 model Property {

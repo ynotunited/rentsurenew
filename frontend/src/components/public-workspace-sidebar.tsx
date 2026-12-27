@@ -1,4 +1,4 @@
-import { Bell, Building2, ClipboardCheck, CreditCard, LayoutDashboard, LogOut, Mail, UserRound, UsersRound } from "lucide-react";
+import { Bell, Building2, ClipboardCheck, CreditCard, LayoutDashboard, LogOut, Mail, ShieldCheck, UserRound, UsersRound } from "lucide-react";
 import { NavLink, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { clearAuthSession } from "@/lib/api";
@@ -10,6 +10,7 @@ const baseItems = [
   { label: "Link tenant", to: "/account/queue", icon: UsersRound },
   { label: "Decisions", to: "/account/decisions", icon: ClipboardCheck },
   { label: "Payments", to: "/account/payments", icon: CreditCard },
+  { label: "Profile access", to: "/account/profile-access", icon: ShieldCheck },
   { label: "Notifications", to: "/account/notifications", icon: Bell },
   { label: "Profile", to: "/account/profile", icon: UserRound }
 ];

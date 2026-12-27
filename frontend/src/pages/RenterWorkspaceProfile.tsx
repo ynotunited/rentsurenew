@@ -15,7 +15,7 @@ import { formatDate, rentScoreBandLabel, scoreBandBadgeClass } from "@/lib/rente
 import { getRenterOnboarding } from "@/lib/onboarding";
 import { isValidNigeriaPhone, nigeriaPhoneMessage } from "@/lib/phone";
 import { preparePassportPhotoUpload, uploadPublicAccountDocument } from "@/lib/upload";
-import { createRenterProfileActivationPayment, getRenterNinVerificationStatus, getRenterProfileActivation, startRenterNinVerification, verifyRenterRentScorePayment, type RenterIdentityVerificationAttempt, type RenterProfileActivation } from "@/lib/renter-api";
+import { createRenterProfileActivationPayment, getRenterNinVerificationStatus, getRenterProfileActivation, getRenterProfileAccessRequests, respondToRenterProfileAccessRequest, revokeRenterProfileAccessRequest, startRenterNinVerification, verifyRenterRentScorePayment, type RenterIdentityVerificationAttempt, type RenterProfileAccessRequest, type RenterProfileActivation } from "@/lib/renter-api";
 import { toast } from "sonner";
 import { useSearchParams } from "react-router-dom";
 
@@ -48,6 +48,9 @@ export default function RenterWorkspaceProfile() {
   const [manualActivationInfo, setManualActivationInfo] = useState<{ bankName: string; accountName: string; accountNumber: string; reference: string; instructions: string } | null>(null);
   const [photoUploading, setPhotoUploading] = useState(false);
   const [profileDirty, setProfileDirty] = useState(false);
+  const [profileAccessRequests, setProfileAccessRequests] = useState<RenterProfileAccessRequest[]>([]);
+  const [profileAccessLoading, setProfileAccessLoading] = useState(false);
+  const [profileAccessSaving, setProfileAccessSaving] = useState<string | null>(null);
 
   useEffect(() => {
     if (!data) return;
@@ -71,6 +74,7 @@ export default function RenterWorkspaceProfile() {
   useEffect(() => {
     void refreshIdentityStatus();
     void refreshActivationStatus();
+    void refreshProfileAccessRequests();
     const paymentReference = searchParams.get("rentScorePaymentRef");
     if (paymentReference) {
       void verifyRenterRentScorePayment(paymentReference)
@@ -151,6 +155,44 @@ export default function RenterWorkspaceProfile() {
       toast.error(getErrorMessage(error, "Could not load activation status"));
     } finally {
       setActivationLoading(false);
+    }
+  }
+
+  async function refreshProfileAccessRequests() {
+    try {
+      setProfileAccessLoading(true);
+      const response = await getRenterProfileAccessRequests();
+      setProfileAccessRequests(response.items);
+    } catch (error: unknown) {
+      toast.error(getErrorMessage(error, "Could not load profile access requests"));
+    } finally {
+      setProfileAccessLoading(false);
+    }
+  }
+
+  async function answerProfileAccessRequest(requestId: string, action: "APPROVE" | "REJECT") {
+    try {
+      setProfileAccessSaving(requestId);
+      await respondToRenterProfileAccessRequest(requestId, action);
+      toast.success(action === "APPROVE" ? "Profile access approved for 30 days" : "Profile access request declined");
+      await refreshProfileAccessRequests();
+    } catch (error: unknown) {
+      toast.error(getErrorMessage(error, "Could not update profile access"));
+    } finally {
+      setProfileAccessSaving(null);
+    }
+  }
+
+  async function revokeProfileAccess(requestId: string) {
+    try {
+      setProfileAccessSaving(requestId);
+      await revokeRenterProfileAccessRequest(requestId);
+      toast.success("Profile access revoked");
+      await refreshProfileAccessRequests();
+    } catch (error: unknown) {
+      toast.error(getErrorMessage(error, "Could not revoke profile access"));
+    } finally {
+      setProfileAccessSaving(null);
     }
   }
 
@@ -327,6 +369,45 @@ export default function RenterWorkspaceProfile() {
             ) : <p className="mt-3 text-sm text-slate-600">No rental activity has been linked to your profile yet.</p>}
           </div>
           <p className="text-xs text-slate-500">Contact, address and employment details in the form below are provided by you. Identity verification is shown separately above.</p>
+        </CardContent>
+      </Card>
+
+      <Card className="border-slate-200 shadow-sm">
+        <CardHeader className="flex flex-row items-start justify-between gap-4">
+          <div>
+            <CardTitle className="text-lg">Profile access requests</CardTitle>
+            <p className="mt-1 text-sm text-slate-600">Only approve a request when you recognise the property team and understand why they need your profile.</p>
+          </div>
+          <Button variant="outline" size="sm" onClick={() => void refreshProfileAccessRequests()} disabled={profileAccessLoading}>
+            {profileAccessLoading ? "Refreshing..." : "Refresh"}
+          </Button>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          {profileAccessRequests.length ? profileAccessRequests.map((request) => (
+            <div key={request.id} className="rounded-2xl border border-slate-200 bg-white p-4">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="font-semibold text-slate-950">{request.requester.name}</p>
+                    <Badge variant="outline">{request.requester.type.toLowerCase()}</Badge>
+                    <Badge className={request.status === "APPROVED" ? "border-emerald-200 bg-emerald-50 text-emerald-700" : request.status === "REQUESTED" ? "border-amber-200 bg-amber-50 text-amber-800" : "border-slate-200 bg-slate-50 text-slate-600"}>{request.status.toLowerCase()}</Badge>
+                  </div>
+                  <p className="mt-1 text-sm text-slate-600">{request.requester.email}</p>
+                  <p className="mt-2 text-sm text-slate-800">{request.reason}</p>
+                  <p className="mt-2 text-xs text-slate-500">Requested {formatDate(request.requestedAt)}{request.expiresAt ? ` · access expires ${formatDate(request.expiresAt)}` : ""}</p>
+                  <p className="mt-1 text-xs text-slate-500">History: {request.events.map((event) => `${event.eventType.toLowerCase()} (${formatDate(event.createdAt)})`).join(" · ")}</p>
+                </div>
+                {request.status === "REQUESTED" ? (
+                  <div className="flex shrink-0 gap-2">
+                    <Button variant="outline" size="sm" disabled={profileAccessSaving === request.id} onClick={() => void answerProfileAccessRequest(request.id, "REJECT")}>Decline</Button>
+                    <Button size="sm" disabled={profileAccessSaving === request.id} onClick={() => void answerProfileAccessRequest(request.id, "APPROVE")} className="bg-[var(--rentsure-blue)] hover:bg-[var(--rentsure-blue-deep)]">Approve</Button>
+                  </div>
+                ) : request.status === "APPROVED" ? (
+                  <Button variant="outline" size="sm" disabled={profileAccessSaving === request.id} onClick={() => void revokeProfileAccess(request.id)}>Revoke access</Button>
+                ) : null}
+              </div>
+            </div>
+          )) : <p className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-4 text-sm text-slate-600">No profile access requests yet.</p>}
         </CardContent>
       </Card>
 

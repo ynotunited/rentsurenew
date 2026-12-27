@@ -28,6 +28,7 @@ import PublicWorkspaceDecisions from "@/pages/PublicWorkspaceDecisions";
 import PublicWorkspacePayments from "@/pages/PublicWorkspacePayments";
 import PublicWorkspaceProperties from "@/pages/PublicWorkspaceProperties";
 import PublicWorkspaceProfile from "@/pages/PublicWorkspaceProfile";
+import WorkspaceProfileAccess from "@/pages/WorkspaceProfileAccess";
 import { PublicWorkspaceLayout } from "@/layouts/PublicWorkspaceLayout";
 import { RenterWorkspaceLayout } from "@/layouts/RenterWorkspaceLayout";
 import RenterWorkspaceDashboard from "@/pages/RenterWorkspaceDashboard";
@@ -95,7 +96,8 @@ export const router = createBrowserRouter([
           { path: "decisions", element: <PublicWorkspaceDecisions /> },
           { path: "payments", element: <PublicWorkspacePayments /> },
           { path: "properties", element: <PublicWorkspaceProperties /> },
-          { path: "profile", element: <PublicWorkspaceProfile /> }
+          { path: "profile", element: <PublicWorkspaceProfile /> },
+          { path: "profile-access", element: <WorkspaceProfileAccess /> }
         ]
       }
     ]

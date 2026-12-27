@@ -437,3 +437,29 @@ export function searchRenterShareRecipients(recipientType: "LANDLORD" | "AGENT",
   });
   return apiFetch<{ items: ShareRecipientSearchResult[] }>(`/api/renter/share-recipient-search?${search.toString()}`);
 }
+
+export type RenterProfileAccessRequest = {
+  id: string;
+  reason: string;
+  status: "REQUESTED" | "APPROVED" | "REJECTED" | "REVOKED" | "EXPIRED";
+  requestedAt: string;
+  respondedAt?: string | null;
+  expiresAt?: string | null;
+  revokedAt?: string | null;
+  requester: { id: string; type: "LANDLORD" | "AGENT"; name: string; email: string };
+  events: Array<{ id: string; eventType: string; createdAt: string }>;
+};
+
+export function getRenterProfileAccessRequests() {
+  return apiFetch<{ items: RenterProfileAccessRequest[] }>("/api/renter/profile/access-requests");
+}
+
+export function respondToRenterProfileAccessRequest(requestId: string, action: "APPROVE" | "REJECT") {
+  return apiFetch<{ status: "APPROVED" | "REJECTED"; expiresInDays: number | null }>(`/api/renter/profile/access-requests/${encodeURIComponent(requestId)}/respond`, {
+    method: "POST", body: JSON.stringify({ action })
+  });
+}
+
+export function revokeRenterProfileAccessRequest(requestId: string) {
+  return apiFetch<{ status: "REVOKED" }>(`/api/renter/profile/access-requests/${encodeURIComponent(requestId)}/revoke`, { method: "POST" });
+}

@@ -19,6 +19,7 @@ import {
 } from "./renter.service";
 import { createRenterProfileActivationPaymentSession, createRenterRentScorePaymentSession, getAccountRentScorePaymentReceipt, getRenterProfileActivationStatus, listAccountRentScorePayments, requestAccountRentScoreRefund, verifyRenterRentScorePayment } from "../score-payments/score-payments.service";
 import { refreshDojahNinVerification, startDojahNinVerification } from "../identity-verification/dojah.service";
+import { listRenterProfileAccessRequests, respondToRenterProfileAccess, revokeRenterProfileAccess } from "../profile-access/profile-access.service";
 
 const router = Router();
 const nigeriaPhoneSchema = z.string().trim().regex(/^(?:0\d{10}|\+234\d{10})$/, "Use 09052222022 or +2349052222022.");
@@ -30,6 +31,25 @@ router.post("/renter/linked-cases/:id/additional-information", async (req, res, 
     const id = z.string().uuid().parse(req.params.id);
     res.json(await submitAdditionalInformation(req.user!.userId, id, informationResponseSchema.parse(req.body)));
   } catch (error) { next(error instanceof z.ZodError ? new AppError(error.issues[0]?.message || "Invalid response", 400, "VALIDATION_ERROR") : error); }
+});
+
+router.get("/renter/profile/access-requests", async (req, res, next) => {
+  try { res.json(await listRenterProfileAccessRequests(req.user!.userId)); } catch (error) { next(error); }
+});
+
+router.post("/renter/profile/access-requests/:requestId/respond", async (req, res, next) => {
+  try {
+    const requestId = z.string().uuid().parse(req.params.requestId);
+    const body = z.object({ action: z.enum(["APPROVE", "REJECT"]) }).parse(req.body);
+    res.json(await respondToRenterProfileAccess({ renterAccountId: req.user!.userId, requestId, action: body.action }));
+  } catch (error) { next(error instanceof z.ZodError ? new AppError(error.issues[0]?.message ?? "Invalid profile access response", 400, "VALIDATION_ERROR") : error); }
+});
+
+router.post("/renter/profile/access-requests/:requestId/revoke", async (req, res, next) => {
+  try {
+    const requestId = z.string().uuid().parse(req.params.requestId);
+    res.json(await revokeRenterProfileAccess({ renterAccountId: req.user!.userId, requestId }));
+  } catch (error) { next(error instanceof z.ZodError ? new AppError("Invalid profile access request", 400, "VALIDATION_ERROR") : error); }
 });
 
 const optionalProfileText = (min: number, max?: number) =>

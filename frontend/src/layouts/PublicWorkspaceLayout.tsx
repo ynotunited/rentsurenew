@@ -38,6 +38,7 @@ export function PublicWorkspaceLayout({ children }: { children?: ReactNode }) {
                 { label: "Link Tenant", mobileLabel: "Link", to: "/account/queue" },
                 { label: "Landlord Decision", mobileLabel: "Decision", to: "/account/decisions" },
                 { label: "Payments", mobileLabel: "Payments", to: "/account/payments" },
+                { label: "Profile Access", mobileLabel: "Access", to: "/account/profile-access" },
                 ...((localStorage.getItem("userRole") || "").toUpperCase() === "LANDLORD" ? [{ label: "Messages", mobileLabel: "Messages", to: "/account/messages" }] : []),
                 { label: "Notifications", mobileLabel: "Alerts", to: "/account/notifications" },
                 { label: "Profile", mobileLabel: "Profile", to: "/account/profile" }
