@@ -11,6 +11,7 @@ import { getErrorMessage } from "@/lib/errors";
 import { occupancyBadgeClass, occupancyLabel, propertyUnitDisplayName } from "@/lib/property-display";
 import { preparePassportPhotoUpload, uploadPublicAccountDocument } from "@/lib/upload";
 import { useRenterWorkspace } from "@/lib/renter-workspace-context";
+import { PaymentTransactionHistory } from "@/components/PaymentTransactionHistory";
 import {
   formatDate,
   formatNgn,
@@ -201,6 +202,7 @@ export default function RenterWorkspacePayments() {
 
   return (
     <div className="space-y-4 md:space-y-6">
+      <PaymentTransactionHistory scope="renter" />
       <div className="overflow-hidden rounded-[24px] border border-slate-200 bg-[radial-gradient(circle_at_top_left,_rgba(28,78,216,0.14),_transparent_32%),linear-gradient(135deg,#ffffff,#f7fbff_58%,#eef5ff)] p-4 shadow-sm md:rounded-[28px] md:p-6">
         <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
           <div>

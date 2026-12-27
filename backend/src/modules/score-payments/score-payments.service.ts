@@ -740,16 +740,35 @@ export async function createRentScorePaymentSession(input: {
   }
 }
 
-export async function createRenterRentScorePaymentSession(input: {
+async function createRenterPaymentSession(input: {
   publicAccountId: string;
   provider: RentScorePaymentProvider;
   callbackPath?: string;
+  purpose: "SELF_SERVICE_RENT_SCORE" | "PROFILE_ACTIVATION";
+  amountNgn: number;
 }) {
   ensureProviderEnabled(input.provider);
-  const callbackPath = normalizePath(input.callbackPath || "/account/renter/buy-score");
+  const callbackPath = normalizePath(input.callbackPath || (input.purpose === "PROFILE_ACTIVATION" ? "/account/renter/profile" : "/account/renter/buy-score"));
   const draft = await prisma.$transaction(async (tx) => {
     const renter = await getRenterBuyer(input.publicAccountId, tx);
     await tx.$queryRaw`SELECT "id" FROM "PublicAccount" WHERE "id" = ${input.publicAccountId} FOR UPDATE`;
+    if (input.purpose === "PROFILE_ACTIVATION") {
+      if (renter.ninVerifiedAt || (renter.identityVerificationType === "NIN" && renter.identityReviewStatus === "APPROVED")) {
+        throw new AppError("Your NIN is already verified and your profile is active", 409, "PROFILE_ALREADY_ACTIVE");
+      }
+      const previousPayment = await tx.rentScorePayment.findFirst({
+        where: {
+          requestedByAccountId: input.publicAccountId,
+          proposedRenterId: null,
+          status: "SUCCEEDED",
+          metadata: { path: ["purpose"], equals: "PROFILE_ACTIVATION" }
+        },
+        select: { id: true }
+      });
+      if (previousPayment) {
+        throw new AppError("Your profile activation payment is already confirmed. Continue identity verification.", 409, "PROFILE_ACTIVATION_ALREADY_PAID");
+      }
+    }
     const existingPayment = await tx.rentScorePayment.findFirst({
       where: {
         requestedByAccountId: input.publicAccountId,
@@ -772,12 +791,12 @@ export async function createRenterRentScorePaymentSession(input: {
         proposedRenterId: null,
         requestedByAccountId: input.publicAccountId,
         provider: input.provider,
-        amountNgn: env.RENT_SCORE_REQUEST_AMOUNT_NGN,
+        amountNgn: input.amountNgn,
         reference,
         callbackUrl,
         status: "PENDING",
         metadata: {
-          purpose: "SELF_SERVICE_RENT_SCORE"
+          purpose: input.purpose
         } as Prisma.JsonObject
       }
     });
@@ -799,7 +818,7 @@ export async function createRenterRentScorePaymentSession(input: {
         data: {
           status: "AWAITING_MANUAL_CONFIRMATION",
           manualTransferReference: draft.reference,
-          metadata: { purpose: "SELF_SERVICE_RENT_SCORE", ...instructions } as Prisma.JsonObject
+          metadata: { purpose: input.purpose, ...instructions } as Prisma.JsonObject
         }
       });
       await notifyScorePayment(draft.paymentId, tx);
@@ -808,7 +827,7 @@ export async function createRenterRentScorePaymentSession(input: {
       paymentId: draft.paymentId,
       provider: input.provider,
       status: "AWAITING_MANUAL_CONFIRMATION" as RentScorePaymentStatus,
-      amountNgn: env.RENT_SCORE_REQUEST_AMOUNT_NGN,
+      amountNgn: input.amountNgn,
       currency: "NGN",
       reference: draft.reference,
       checkoutUrl: null,
@@ -821,11 +840,11 @@ export async function createRenterRentScorePaymentSession(input: {
       input.provider === "PAYSTACK"
         ? initializePaystackPayment({
             email: draft.email,
-            amountNgn: env.RENT_SCORE_REQUEST_AMOUNT_NGN,
+            amountNgn: input.amountNgn,
             reference: draft.reference,
             callbackUrl: draft.callbackUrl,
             metadata: {
-              purpose: "SELF_SERVICE_RENT_SCORE",
+              purpose: input.purpose,
               publicAccountId: input.publicAccountId
             }
           })
@@ -834,13 +853,13 @@ export async function createRenterRentScorePaymentSession(input: {
             email: draft.email,
             name: draft.name || draft.email,
             phone: draft.phone,
-            amountNgn: env.RENT_SCORE_REQUEST_AMOUNT_NGN,
+            amountNgn: input.amountNgn,
             reference: draft.reference,
             callbackUrl: draft.callbackUrl
           })
         : initializeMonnifyPayment({
             email: draft.email,
-            amountNgn: env.RENT_SCORE_REQUEST_AMOUNT_NGN,
+            amountNgn: input.amountNgn,
             reference: draft.reference,
             callbackUrl: draft.callbackUrl
           });
@@ -860,7 +879,7 @@ export async function createRenterRentScorePaymentSession(input: {
       paymentId: draft.paymentId,
       provider: input.provider,
       status: "PENDING_ACTION" as RentScorePaymentStatus,
-      amountNgn: env.RENT_SCORE_REQUEST_AMOUNT_NGN,
+      amountNgn: input.amountNgn,
       currency: "NGN",
       reference: draft.reference,
       checkoutUrl: session.checkoutUrl,
@@ -876,6 +895,42 @@ export async function createRenterRentScorePaymentSession(input: {
     });
     throw error;
   }
+}
+
+export function createRenterRentScorePaymentSession(input: {
+  publicAccountId: string;
+  provider: RentScorePaymentProvider;
+  callbackPath?: string;
+}) {
+  return createRenterPaymentSession({ ...input, purpose: "SELF_SERVICE_RENT_SCORE", amountNgn: env.RENT_SCORE_REQUEST_AMOUNT_NGN });
+}
+
+export function createRenterProfileActivationPaymentSession(input: {
+  publicAccountId: string;
+  provider: RentScorePaymentProvider;
+  callbackPath?: string;
+}) {
+  return createRenterPaymentSession({ ...input, purpose: "PROFILE_ACTIVATION", amountNgn: env.RENTSURE_PROFILE_ACTIVATION_AMOUNT_NGN });
+}
+
+export async function getRenterProfileActivationStatus(publicAccountId: string) {
+  const [payments, account] = await Promise.all([prisma.rentScorePayment.findMany({
+    where: { requestedByAccountId: publicAccountId, proposedRenterId: null },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    take: 100,
+    select: { id: true, status: true, amountNgn: true, paidAt: true, verifiedAt: true, createdAt: true, metadata: true }
+  }), prisma.publicAccount.findUnique({ where: { id: publicAccountId }, select: { ninVerifiedAt: true, identityVerificationType: true, identityReviewStatus: true } })]);
+  const activationPayments = payments.filter((payment) => asRecord(payment.metadata)?.purpose === "PROFILE_ACTIVATION");
+  const paid = activationPayments.find((payment) => payment.status === "SUCCEEDED");
+  const pending = activationPayments.find((payment) => ["PENDING", "PENDING_ACTION", "AWAITING_MANUAL_CONFIRMATION"].includes(payment.status));
+  const latest = activationPayments[0];
+  return {
+    status: paid || account?.ninVerifiedAt || (account?.identityVerificationType === "NIN" && account.identityReviewStatus === "APPROVED") ? "PAID" as const : pending ? "PENDING_PAYMENT" as const : latest?.status === "FAILED" ? "PAYMENT_FAILED" as const : "NOT_PAID" as const,
+    paymentId: paid?.id ?? pending?.id ?? latest?.id ?? null,
+    amountNgn: env.RENTSURE_PROFILE_ACTIVATION_AMOUNT_NGN,
+    paidAt: paid?.paidAt ?? paid?.verifiedAt ?? null,
+    paymentStatus: paid?.status ?? pending?.status ?? latest?.status ?? null
+  };
 }
 
 export async function verifyRentScorePayment(input: {
@@ -1052,11 +1107,14 @@ async function finalizeRenterGatewayPayment(paymentId: string, verification: Gat
     const payment = await tx.rentScorePayment.findUniqueOrThrow({ where: { id: paymentId } });
     if (payment.status === "SUCCEEDED" || payment.status === "CANCELLED" || payment.status === "FAILED") return;
     if (verification.pending) return;
+    const existingMetadata = asRecord(payment.metadata) ?? {};
+    const purpose = typeof existingMetadata.purpose === "string" ? existingMetadata.purpose : undefined;
+    const metadata = { ...existingMetadata, ...verification.metadata, ...(purpose ? { purpose } : {}) } as Prisma.JsonObject;
     await tx.rentScorePayment.update({
       where: { id: payment.id },
       data: verification.success
-        ? { status: "SUCCEEDED", paidAt: verification.paidAt, verifiedAt: new Date(), gatewayReference: verification.gatewayReference, metadata: verification.metadata }
-        : { status: "FAILED", gatewayReference: verification.gatewayReference, metadata: verification.metadata }
+        ? { status: "SUCCEEDED", paidAt: verification.paidAt, verifiedAt: new Date(), gatewayReference: verification.gatewayReference, metadata }
+        : { status: "FAILED", gatewayReference: verification.gatewayReference, metadata }
     });
     await notifyScorePayment(payment.id, tx);
   });
@@ -1113,6 +1171,92 @@ export async function listManualRentScorePayments() {
       }
     }))
   };
+}
+
+function paymentHistoryItem(payment: {
+  id: string;
+  provider: RentScorePaymentProvider;
+  status: RentScorePaymentStatus;
+  amountNgn: number;
+  currency: string;
+  reference: string;
+  gatewayReference: string | null;
+  paidAt: Date | null;
+  verifiedAt: Date | null;
+  confirmedAt: Date | null;
+  reportApprovedAt: Date | null;
+  createdAt: Date;
+  metadata: Prisma.JsonValue | null;
+  requestedBy: { id: string; accountType: string; firstName: string; lastName: string; organizationName: string | null; email: string };
+  proposedRenter: { id: string; firstName: string; lastName: string; organizationName: string | null; email: string; property: { id: string; name: string; address: string; city: string; state: string } } | null;
+}) {
+  return {
+    id: payment.id,
+    provider: payment.provider,
+    status: payment.status,
+    amountNgn: payment.amountNgn,
+    currency: payment.currency,
+    reference: payment.reference,
+    gatewayReference: payment.gatewayReference,
+    paidAt: payment.paidAt,
+    verifiedAt: payment.verifiedAt,
+    confirmedAt: payment.confirmedAt,
+    reportApprovedAt: payment.reportApprovedAt,
+    createdAt: payment.createdAt,
+    purpose: asRecord(payment.metadata)?.purpose === "PROFILE_ACTIVATION" ? "PROFILE_ACTIVATION" : "RENT_SCORE_REPORT",
+    account: {
+      id: payment.requestedBy.id,
+      type: payment.requestedBy.accountType,
+      name: payment.requestedBy.organizationName || `${payment.requestedBy.firstName} ${payment.requestedBy.lastName}`.trim(),
+      email: payment.requestedBy.email
+    },
+    renter: payment.proposedRenter ? {
+      id: payment.proposedRenter.id,
+      name: payment.proposedRenter.organizationName || `${payment.proposedRenter.firstName} ${payment.proposedRenter.lastName}`.trim(),
+      email: payment.proposedRenter.email
+    } : null,
+    property: payment.proposedRenter ? {
+      id: payment.proposedRenter.property.id,
+      name: payment.proposedRenter.property.name,
+      address: payment.proposedRenter.property.address,
+      city: payment.proposedRenter.property.city,
+      state: payment.proposedRenter.property.state
+    } : null,
+    receiptAvailable: payment.status === "SUCCEEDED"
+  };
+}
+
+const paymentHistoryInclude = {
+  requestedBy: { select: { id: true, accountType: true, firstName: true, lastName: true, organizationName: true, email: true } },
+  proposedRenter: { select: { id: true, firstName: true, lastName: true, organizationName: true, email: true, property: { select: { id: true, name: true, address: true, city: true, state: true } } } }
+} as const;
+
+export async function listAccountRentScorePayments(publicAccountId: string) {
+  const payments = await prisma.rentScorePayment.findMany({
+    where: { requestedByAccountId: publicAccountId },
+    include: paymentHistoryInclude,
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    take: 100
+  });
+  return { items: payments.map(paymentHistoryItem) };
+}
+
+export async function getAccountRentScorePaymentReceipt(publicAccountId: string, paymentId: string) {
+  const payment = await prisma.rentScorePayment.findFirst({
+    where: { id: paymentId, requestedByAccountId: publicAccountId, status: "SUCCEEDED" },
+    include: paymentHistoryInclude
+  });
+  if (!payment) throw new AppError("Confirmed payment receipt not found", 404, "PAYMENT_RECEIPT_NOT_FOUND");
+  return paymentHistoryItem(payment);
+}
+
+export async function listAdminRentScorePayments() {
+  const payments = await prisma.rentScorePayment.findMany({
+    include: paymentHistoryInclude,
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    take: 250
+  });
+  return { items: payments.map(paymentHistoryItem) };
 }
 
 export async function confirmManualRentScorePayment(input: {

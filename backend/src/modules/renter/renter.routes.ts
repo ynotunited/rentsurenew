@@ -17,7 +17,7 @@ import {
   requestLandlordReference,
   updateRenterProfile
 } from "./renter.service";
-import { createRenterRentScorePaymentSession, verifyRenterRentScorePayment } from "../score-payments/score-payments.service";
+import { createRenterProfileActivationPaymentSession, createRenterRentScorePaymentSession, getAccountRentScorePaymentReceipt, getRenterProfileActivationStatus, listAccountRentScorePayments, verifyRenterRentScorePayment } from "../score-payments/score-payments.service";
 import { refreshDojahNinVerification, startDojahNinVerification } from "../identity-verification/dojah.service";
 
 const router = Router();
@@ -171,6 +171,24 @@ router.post("/renter/identity/verification", async (req, res, next) => {
     res.status(201).json(await startDojahNinVerification({ publicAccountId: req.user!.userId, consent: body.consent }));
   } catch (error) {
     next(error instanceof z.ZodError ? new AppError(error.issues[0]?.message ?? "Identity verification consent is required", 400, "VALIDATION_ERROR") : error);
+  }
+});
+
+router.get("/renter/profile/activation", async (req, res, next) => {
+  try { res.json(await getRenterProfileActivationStatus(req.user!.userId)); } catch (error) { next(error); }
+});
+
+router.post("/renter/profile/activation/payments", async (req, res, next) => {
+  try {
+    const body = renterRentScorePaymentSessionSchema.parse(req.body);
+    const result = await createRenterProfileActivationPaymentSession({
+      publicAccountId: req.user!.userId,
+      provider: body.provider,
+      callbackPath: body.callbackPath
+    });
+    res.status(201).json(result);
+  } catch (error) {
+    next(error instanceof z.ZodError ? new AppError(error.issues[0]?.message ?? "Invalid profile activation payment", 400, "VALIDATION_ERROR") : error);
   }
 });
 
@@ -335,6 +353,17 @@ router.post("/renter/rent-score/payments/verify", async (req, res, next) => {
         : error
     );
   }
+});
+
+router.get("/renter/rent-score/payments", async (req, res, next) => {
+  try { res.json(await listAccountRentScorePayments(req.user!.userId)); } catch (error) { next(error); }
+});
+
+router.get("/renter/rent-score/payments/:paymentId/receipt", async (req, res, next) => {
+  try {
+    const paymentId = z.string().uuid().parse(req.params.paymentId);
+    res.json(await getAccountRentScorePaymentReceipt(req.user!.userId, paymentId));
+  } catch (error) { next(error instanceof z.ZodError ? new AppError("Invalid payment receipt", 400, "VALIDATION_ERROR") : error); }
 });
 
 router.get("/renter/share-recipient-search", async (req, res, next) => {

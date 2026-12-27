@@ -15,13 +15,13 @@ import { formatDate } from "@/lib/renter-workspace-presenters";
 import { getRenterOnboarding } from "@/lib/onboarding";
 import { isValidNigeriaPhone, nigeriaPhoneMessage } from "@/lib/phone";
 import { preparePassportPhotoUpload, uploadPublicAccountDocument } from "@/lib/upload";
-import { getRenterNinVerificationStatus, startRenterNinVerification, type RenterIdentityVerificationAttempt } from "@/lib/renter-api";
+import { createRenterProfileActivationPayment, getRenterNinVerificationStatus, getRenterProfileActivation, startRenterNinVerification, verifyRenterRentScorePayment, type RenterIdentityVerificationAttempt, type RenterProfileActivation } from "@/lib/renter-api";
 import { toast } from "sonner";
 import { useSearchParams } from "react-router-dom";
 
 export default function RenterWorkspaceProfile() {
   const { data, saveProfile, savePassportPhoto } = useRenterWorkspace();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [profileDraft, setProfileDraft] = useState({
     organizationName: "",
     registrationNumber: "",
@@ -41,6 +41,11 @@ export default function RenterWorkspaceProfile() {
   const [identityConsent, setIdentityConsent] = useState(false);
   const [identityAttempt, setIdentityAttempt] = useState<RenterIdentityVerificationAttempt | null>(null);
   const [identityStatusLoading, setIdentityStatusLoading] = useState(false);
+  const [activation, setActivation] = useState<RenterProfileActivation | null>(null);
+  const [activationLoading, setActivationLoading] = useState(false);
+  const [activationPaymentStarting, setActivationPaymentStarting] = useState(false);
+  const [activationProvider, setActivationProvider] = useState<"PAYSTACK" | "FLUTTERWAVE" | "MONNIFY" | "MANUAL_TRANSFER">("PAYSTACK");
+  const [manualActivationInfo, setManualActivationInfo] = useState<{ bankName: string; accountName: string; accountNumber: string; reference: string; instructions: string } | null>(null);
   const [photoUploading, setPhotoUploading] = useState(false);
   const [profileDirty, setProfileDirty] = useState(false);
 
@@ -65,7 +70,26 @@ export default function RenterWorkspaceProfile() {
 
   useEffect(() => {
     void refreshIdentityStatus();
+    void refreshActivationStatus();
+    const paymentReference = searchParams.get("rentScorePaymentRef");
+    if (paymentReference) {
+      void verifyRenterRentScorePayment(paymentReference)
+        .then(async () => {
+          await refreshActivationStatus();
+          toast.success("Activation payment confirmed. You can now continue identity verification.");
+        })
+        .catch((error: unknown) => toast.error(getErrorMessage(error, "Payment is not confirmed yet")));
+      const cleaned = new URLSearchParams(searchParams);
+      cleaned.delete("rentScorePaymentRef");
+      setSearchParams(cleaned, { replace: true });
+    }
   }, []);
+
+  useEffect(() => {
+    if (data?.availableRentScorePaymentProviders.length && !data.availableRentScorePaymentProviders.includes(activationProvider)) {
+      setActivationProvider(data.availableRentScorePaymentProviders[0]);
+    }
+  }, [activationProvider, data?.availableRentScorePaymentProviders]);
 
   if (!data) return null;
   const profile = data.profile;
@@ -109,6 +133,37 @@ export default function RenterWorkspaceProfile() {
       toast.error(getErrorMessage(error, "Could not refresh identity verification status"));
     } finally {
       setIdentityStatusLoading(false);
+    }
+  }
+
+  async function refreshActivationStatus() {
+    try {
+      setActivationLoading(true);
+      setActivation(await getRenterProfileActivation());
+    } catch (error: unknown) {
+      toast.error(getErrorMessage(error, "Could not load activation status"));
+    } finally {
+      setActivationLoading(false);
+    }
+  }
+
+  async function startActivationPayment() {
+    try {
+      setActivationPaymentStarting(true);
+      const result = await createRenterProfileActivationPayment({
+        provider: activationProvider,
+        callbackPath: "/account/renter/profile?onboarding=1"
+      });
+      if (result.checkoutUrl) {
+        window.location.assign(result.checkoutUrl);
+      } else if (result.manualTransfer) {
+        setManualActivationInfo(result.manualTransfer);
+        await refreshActivationStatus();
+      }
+    } catch (error: unknown) {
+      toast.error(getErrorMessage(error, "Could not start activation payment"));
+    } finally {
+      setActivationPaymentStarting(false);
     }
   }
 
@@ -358,13 +413,37 @@ export default function RenterWorkspaceProfile() {
               <CardTitle className="text-lg">Identity validation</CardTitle>
             </CardHeader>
             <CardContent className="space-y-5">
+              <div className="rounded-2xl border border-blue-100 bg-blue-50/70 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="font-semibold text-slate-950">RentSure profile activation</p>
+                    <p className="mt-1 text-sm text-slate-600">One-time activation payment before identity verification. Sharing and reuse of the activated profile remain free.</p>
+                  </div>
+                  <Badge variant={activation?.status === "PAID" ? "default" : "outline"}>{activationLoading ? "Checking…" : activation?.status === "PAID" ? "Paid" : activation?.status === "PENDING_PAYMENT" ? "Payment pending" : activation?.status === "PAYMENT_FAILED" ? "Payment failed" : "Not activated"}</Badge>
+                </div>
+                {activation?.status !== "PAID" ? (
+                  <div className="mt-4 flex flex-col gap-2 sm:flex-row">
+                    <Select value={activationProvider} onValueChange={(value) => setActivationProvider(value as typeof activationProvider)}>
+                      <SelectTrigger className="bg-white sm:max-w-64"><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        {data.availableRentScorePaymentProviders.map((provider) => <SelectItem key={provider} value={provider}>{provider.replaceAll("_", " ")}</SelectItem>)}
+                      </SelectContent>
+                    </Select>
+                    <Button onClick={() => void startActivationPayment()} disabled={activationPaymentStarting || activationLoading || data.availableRentScorePaymentProviders.length === 0} className="bg-[var(--rentsure-blue)] hover:bg-[var(--rentsure-blue-deep)]">
+                      {activationPaymentStarting ? "Starting payment…" : `Pay ₦${(activation?.amountNgn ?? 1500).toLocaleString("en-NG")} to activate`}
+                    </Button>
+                  </div>
+                ) : null}
+                {data.availableRentScorePaymentProviders.length === 0 && activation?.status !== "PAID" ? <p className="mt-2 text-xs text-amber-800">Payments are not configured yet. Your profile will not be charged until an enabled payment method is available.</p> : null}
+                {manualActivationInfo ? <div className="mt-3 rounded-xl border border-slate-200 bg-white p-3 text-sm"><p className="font-semibold">Bank transfer instructions</p><p className="mt-1">{manualActivationInfo.bankName} · {manualActivationInfo.accountName} · {manualActivationInfo.accountNumber}</p><p>Use reference <strong>{manualActivationInfo.reference}</strong>. {manualActivationInfo.instructions}</p></div> : null}
+              </div>
               <div className="rounded-2xl border border-slate-200 bg-white p-4">
                 <div className="flex items-start justify-between gap-3">
                   <div>
                     <p className="font-semibold text-slate-950">NIN verification</p>
                     <p className="mt-1 text-sm text-slate-600">Continue on Dojah’s hosted page. RentSure does not ask you to type your NIN into this form.</p>
                   </div>
-                  {profile.identityReviewStatus === "APPROVED" ? (
+                  {profile.identityReviewStatus === "APPROVED" || identityAttempt?.status === "VERIFIED" ? (
                     <Badge className="border-emerald-200 bg-emerald-50 text-emerald-700">Verified</Badge>
                   ) : identityAttempt?.status === "SANDBOX_COMPLETED" ? (
                     <Badge className="border-amber-200 bg-amber-50 text-amber-800">Sandbox test only</Badge>
@@ -386,7 +465,7 @@ export default function RenterWorkspaceProfile() {
                     </Button>
                   </div>
                 ) : null}
-                {identityAttempt?.status !== "PENDING" && profile.identityReviewStatus !== "APPROVED" ? (
+                {identityAttempt?.status !== "PENDING" && identityAttempt?.status !== "VERIFIED" && profile.identityReviewStatus !== "APPROVED" && activation?.status === "PAID" ? (
                   <div className="mt-4 space-y-3">
                     <label htmlFor="nin-verification-consent" className="flex cursor-pointer items-start gap-3 text-sm text-slate-700">
                       <input
@@ -403,6 +482,8 @@ export default function RenterWorkspaceProfile() {
                     </Button>
                   </div>
                 ) : null}
+                {identityAttempt?.status === "VERIFIED" ? <p className="mt-3 text-sm text-emerald-800">Your identity is verified and your RentSure profile is active.</p> : null}
+                {activation?.status !== "PAID" && profile.identityReviewStatus !== "APPROVED" ? <p className="mt-3 text-sm text-slate-600">Complete profile activation first to unlock the NIN verification step.</p> : null}
               </div>
             </CardContent>
           </Card>

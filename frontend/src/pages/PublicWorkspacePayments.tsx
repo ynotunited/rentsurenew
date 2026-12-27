@@ -25,6 +25,7 @@ import {
   type QueueListItem
 } from "@/lib/public-workspace-api";
 import { useAutoRefresh } from "@/lib/use-auto-refresh";
+import { PaymentTransactionHistory } from "@/components/PaymentTransactionHistory";
 
 type ScheduleDraft = {
   paymentType: PaymentScheduleType;
@@ -236,6 +237,8 @@ export default function PublicWorkspacePayments() {
           )}
         </Button>
       </div>
+
+      <PaymentTransactionHistory scope="workspace" />
 
       <Card className="border-slate-200 shadow-sm">
         <CardHeader>

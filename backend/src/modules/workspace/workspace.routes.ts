@@ -29,7 +29,7 @@ import {
   updateWorkspaceProfile,
   updateWorkspacePaymentSchedule
 } from "./workspace.service";
-import { createRentScorePaymentSession, verifyRentScorePayment } from "../score-payments/score-payments.service";
+import { createRentScorePaymentSession, getAccountRentScorePaymentReceipt, listAccountRentScorePayments, verifyRentScorePayment } from "../score-payments/score-payments.service";
 
 const router = Router();
 
@@ -447,6 +447,17 @@ router.post("/workspace/score-payments/verify", async (req, res, next) => {
   } catch (error) {
     next(error instanceof z.ZodError ? new AppError(error.issues[0]?.message ?? "Invalid rent score payment verification", 400, "VALIDATION_ERROR") : error);
   }
+});
+
+router.get("/workspace/score-payments", async (req, res, next) => {
+  try { res.json(await listAccountRentScorePayments(req.user!.userId)); } catch (error) { next(error); }
+});
+
+router.get("/workspace/score-payments/:paymentId/receipt", async (req, res, next) => {
+  try {
+    const paymentId = z.string().uuid().parse(req.params.paymentId);
+    res.json(await getAccountRentScorePaymentReceipt(req.user!.userId, paymentId));
+  } catch (error) { next(error instanceof z.ZodError ? new AppError("Invalid payment receipt", 400, "VALIDATION_ERROR") : error); }
 });
 
 router.post("/workspace/queue/:proposedRenterId/decision", async (req, res, next) => {

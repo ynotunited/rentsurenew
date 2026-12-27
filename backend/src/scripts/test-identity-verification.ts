@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { createHmac } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import type { Server } from "node:http";
 import { createApp } from "../app";
 import { encryptSensitiveValue, decryptSensitiveValue } from "../common/crypto/sensitive-data";
@@ -7,6 +7,7 @@ import { env } from "../config/env";
 import { prisma } from "../prisma/client";
 import {
   listDojahVerificationAttemptsForAdmin,
+  classifyDojahNinResult,
   refreshDojahNinVerification,
   startDojahNinVerification
 } from "../modules/identity-verification/dojah.service";
@@ -58,6 +59,35 @@ async function main() {
   });
 
   try {
+  await prisma.rentScorePayment.create({
+    data: {
+      requestedByAccountId: account.id,
+      provider: "PAYSTACK",
+      status: "SUCCEEDED",
+      amountNgn: 1500,
+      currency: "NGN",
+      reference: `identity-activation-${randomUUID()}`,
+      paidAt: new Date(),
+      verifiedAt: new Date(),
+      metadata: { purpose: "PROFILE_ACTIVATION" }
+    }
+  });
+
+  const validProductionResult = {
+    status: true,
+    verification_status: "Completed",
+    id_type: "NIN",
+    data: {
+      government_data: { status: true, data: { nin: { entity: { first_name: "Test" } } } },
+      selfie: { status: true, data: { selfie_url: "temporary-and-not-stored" } }
+    }
+  };
+  assert.equal(classifyDojahNinResult(validProductionResult, "production"), "VERIFIED");
+  assert.equal(classifyDojahNinResult({ ...validProductionResult, status: false }, "production"), "FAILED");
+  assert.equal(classifyDojahNinResult({ ...validProductionResult, data: { ...validProductionResult.data, selfie: { status: false } } }, "production"), "FAILED");
+  assert.equal(classifyDojahNinResult(validProductionResult, "sandbox"), "SANDBOX_COMPLETED");
+  pass("production NIN activation requires a completed, positive provider result and passing NIN and selfie checks");
+
     const app = createApp();
     server = app.listen(0, "127.0.0.1");
     await new Promise<void>((resolve, reject) => {

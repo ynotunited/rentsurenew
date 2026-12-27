@@ -6,6 +6,7 @@ import { writeAuditLog } from "../../common/audit/audit";
 import { requireAuth } from "../../middleware/auth.middleware";
 import { requireRole } from "../../middleware/role.middleware";
 import { listDojahVerificationAttemptsForAdmin } from "../identity-verification/dojah.service";
+import { listAdminRentScorePayments } from "../score-payments/score-payments.service";
 import {
   listAdminLandlordAgentActivities,
   listAdminRenterActivities,
@@ -31,6 +32,10 @@ import {
 } from "./rent-score.service";
 
 const router = Router();
+
+router.get("/admin/payment-transactions", requireAuth, requireRole("ADMIN"), async (_req, res, next) => {
+  try { res.json(await listAdminRentScorePayments()); } catch (error) { next(error); }
+});
 
 const publicAccountStatusSchema = z.enum(["UNVERIFIED", "ACTIVE", "DISABLED"]);
 const metadataSchema = z.record(z.string(), z.unknown()).optional();

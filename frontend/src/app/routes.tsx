@@ -21,6 +21,7 @@ import AdminUserManagementPage from "@/pages/AdminUserManagementPage";
 import AdminUserDetailsPage from "@/pages/AdminUserDetailsPage";
 import AdminCustomersPage from "@/pages/AdminCustomersPage";
 import AdminNewsletterSubscribersPage from "@/pages/AdminNewsletterSubscribersPage";
+import AdminPaymentTransactionsPage from "@/pages/AdminPaymentTransactionsPage";
 import PublicWorkspaceDashboard from "@/pages/PublicWorkspaceDashboard";
 import PublicWorkspaceQueue from "@/pages/PublicWorkspaceQueue";
 import PublicWorkspaceDecisions from "@/pages/PublicWorkspaceDecisions";
@@ -114,6 +115,7 @@ export const router = createBrowserRouter([
           { path: "messages", element: <AdminRoute element={<MessagesPage />} /> },
           { path: "identity-reviews", element: <AdminRoute element={<AdminIdentityReviewsPage />} /> },
           { path: "renter-activities", element: <AdminRoute element={<AdminRenterActivitiesPage />} /> },
+          { path: "payment-transactions", element: <AdminRoute element={<AdminPaymentTransactionsPage />} /> },
           { path: "landlord-agent-activities", element: <AdminRoute element={<AdminLandlordAgentActivitiesPage />} /> },
           { path: "renters", element: <AdminRoute element={<RentersPage />} /> },
           { path: "rent-score-setup", element: <AdminRoute element={<RentScoreSetupPage />} /> },

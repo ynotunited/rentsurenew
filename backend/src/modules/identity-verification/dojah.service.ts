@@ -1,6 +1,8 @@
 import { AppError } from "../../common/errors/AppError";
 import { env } from "../../config/env";
 import { prisma } from "../../prisma/client";
+import { replaceRentScoreEventsByCodes } from "../rent-score/rent-score.service";
+import { notifyUser } from "../notifications/notifications.service";
 
 const CONSENT_VERSION = "nin-verification-2026-12-27";
 const DOJAH_TIMEOUT_MS = 30_000;
@@ -13,20 +15,98 @@ type DojahEntity = {
 };
 type DojahResult = {
   entity?: DojahEntity;
+  reference_id?: unknown;
   verification_status?: unknown;
+  status?: unknown;
+  id_type?: unknown;
+  verification_type?: unknown;
+  data?: unknown;
 };
 
 function ensureDojahConfigured() {
-  if (env.DOJAH_MODE !== "sandbox") {
-    throw new AppError("Production identity verification is not enabled yet", 503, "IDENTITY_PROVIDER_NOT_READY");
-  }
   if (!env.DOJAH_APP_ID || !env.DOJAH_SECRET_KEY) {
-    throw new AppError("Dojah sandbox credentials are not configured", 503, "IDENTITY_PROVIDER_NOT_CONFIGURED");
+    throw new AppError(`Dojah ${env.DOJAH_MODE} credentials are not configured`, 503, "IDENTITY_PROVIDER_NOT_CONFIGURED");
   }
 }
 
 function dojahBaseUrl() {
-  return "https://sandbox.dojah.io";
+  return env.DOJAH_MODE === "production" ? "https://api.dojah.io" : "https://sandbox.dojah.io";
+}
+
+function record(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
+}
+
+export function classifyDojahNinResult(result: unknown, providerMode: string) {
+  const root = record(result);
+  const rawStatus = root?.verification_status;
+  const status = attemptStatus(rawStatus, providerMode);
+  if (providerMode === "sandbox") return status;
+  if (status !== "VERIFIED") return status;
+
+  const checks = record(root?.data);
+  const governmentData = record(checks?.government_data);
+  const governmentRecord = record(governmentData?.data);
+  const selfie = record(checks?.selfie);
+  const idType = String(root?.id_type ?? root?.verification_type ?? "").toUpperCase();
+  const passed = root?.status === true
+    && idType === "NIN"
+    && governmentData?.status === true
+    && Boolean(governmentRecord?.nin)
+    && selfie?.status === true;
+  return passed ? "VERIFIED" as const : "FAILED" as const;
+}
+
+async function applyAttemptStatus(attemptId: string, status: "VERIFIED" | "FAILED" | "ABANDONED" | "MANUAL_REVIEW" | "SANDBOX_COMPLETED" | "PENDING") {
+  const now = new Date();
+  return prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "IdentityVerificationAttempt" WHERE "id" = ${attemptId} FOR UPDATE`;
+    const attempt = await tx.identityVerificationAttempt.findUnique({ where: { id: attemptId } });
+    if (!attempt) return null;
+    if (["VERIFIED", "FAILED", "ABANDONED", "SANDBOX_COMPLETED"].includes(attempt.status)) return attempt.status;
+    if (attempt.status === status) return attempt.status;
+
+    await tx.identityVerificationAttempt.update({
+      where: { id: attempt.id },
+      data: { status, completedAt: status === "PENDING" ? null : now }
+    });
+
+    if (status === "VERIFIED" && attempt.providerMode === "production") {
+      const account = await tx.publicAccount.update({
+        where: { id: attempt.publicAccountId },
+        data: {
+          identityVerificationType: "NIN",
+          identitySubmittedAt: attempt.createdAt,
+          identityReviewStatus: "APPROVED",
+          identityReviewedAt: now,
+          identityReviewedByUserId: null,
+          identityReviewComment: null,
+          ninVerifiedAt: now
+        },
+        select: { id: true }
+      });
+      await replaceRentScoreEventsByCodes({
+        publicAccountId: account.id,
+        tx,
+        codes: ["GOVERNMENT_ID_VERIFIED"],
+        newEvent: {
+          ruleCode: "GOVERNMENT_ID_VERIFIED",
+          occurredAt: now,
+          sourceNote: "NIN verification passed through Dojah"
+        }
+      });
+      await notifyUser({
+        db: tx,
+        recipientAccountId: account.id,
+        event: "IDENTITY_REVIEW",
+        eventKey: `dojah-nin-verified:${attempt.id}`,
+        title: "NIN verification complete",
+        message: "Your RentSure profile is now active. You can share it with landlords and agents when you choose.",
+        actionUrl: "/account/renter/profile"
+      });
+    }
+    return status;
+  });
 }
 
 async function dojahRequest(path: string, init: RequestInit) {
@@ -87,9 +167,26 @@ export async function startDojahNinVerification(input: { publicAccountId: string
 
   const account = await prisma.publicAccount.findFirst({
     where: { id: input.publicAccountId, accountType: "RENTER" },
-    select: { id: true }
+    select: { id: true, ninVerifiedAt: true, identityVerificationType: true, identityReviewStatus: true }
   });
   if (!account) throw new AppError("Renter account not found", 404, "RENTER_NOT_FOUND");
+  if (account.ninVerifiedAt || (account.identityVerificationType === "NIN" && account.identityReviewStatus === "APPROVED")) {
+    throw new AppError("Your NIN is already verified and your profile is active", 409, "PROFILE_ALREADY_ACTIVE");
+  }
+
+  const activationPayments = await prisma.rentScorePayment.findMany({
+    where: { requestedByAccountId: account.id, proposedRenterId: null, status: "SUCCEEDED" },
+    select: { metadata: true },
+    orderBy: { createdAt: "desc" },
+    take: 50
+  });
+  const hasConfirmedActivation = activationPayments.some((payment) => {
+    const metadata = payment.metadata;
+    return Boolean(metadata && typeof metadata === "object" && !Array.isArray(metadata) && metadata.purpose === "PROFILE_ACTIVATION");
+  });
+  if (!hasConfirmedActivation) {
+    throw new AppError("Complete the RentSure profile activation payment before starting identity verification", 402, "PROFILE_ACTIVATION_PAYMENT_REQUIRED");
+  }
 
   const reserved = await prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT "id" FROM "PublicAccount" WHERE "id" = ${account.id} FOR UPDATE`;
@@ -107,7 +204,7 @@ export async function startDojahNinVerification(input: { publicAccountId: string
       data: {
         publicAccountId: account.id,
         provider: "DOJAH",
-        providerMode: "sandbox",
+        providerMode: env.DOJAH_MODE,
         consentedAt: new Date(),
         consentVersion: CONSENT_VERSION
       }
@@ -155,12 +252,12 @@ export async function refreshDojahNinVerification(input: { publicAccountId: stri
   let status = attempt.status;
   if (status === "PENDING" && attempt.providerReferenceId) {
     const result = await dojahRequest(`/api/v1/kyc/verification?reference_id=${encodeURIComponent(attempt.providerReferenceId)}`, { method: "GET" });
-    status = attemptStatus(result.verification_status ?? result.entity?.verification_status, attempt.providerMode);
+    if (attempt.providerMode === "production" && result.reference_id !== attempt.providerReferenceId) {
+      throw new AppError("Dojah verification reference did not match the active session", 502, "IDENTITY_PROVIDER_INVALID_RESPONSE");
+    }
+    status = classifyDojahNinResult(result, attempt.providerMode);
     if (status !== attempt.status) {
-      await prisma.identityVerificationAttempt.update({
-        where: { id: attempt.id },
-        data: { status, completedAt: status === "PENDING" ? null : new Date() }
-      });
+      await applyAttemptStatus(attempt.id, status);
     }
   }
   return {
@@ -180,18 +277,23 @@ export async function refreshDojahNinVerification(input: { publicAccountId: stri
 export async function processDojahWebhook(input: { referenceId: string; providerStatus: unknown }) {
   const attempt = await prisma.identityVerificationAttempt.findFirst({
     where: {
-      providerMode: "sandbox",
+      providerMode: env.DOJAH_MODE,
+      provider: "DOJAH",
       OR: [{ id: input.referenceId }, { providerReferenceId: input.referenceId }]
     },
-    select: { id: true, status: true, providerMode: true }
+    select: { id: true, status: true, providerMode: true, providerReferenceId: true }
   });
   if (!attempt) return;
-  const status = attemptStatus(input.providerStatus, attempt.providerMode);
-  if (status === attempt.status) return;
-  await prisma.identityVerificationAttempt.update({
-    where: { id: attempt.id },
-    data: { status, completedAt: status === "PENDING" ? null : new Date() }
-  });
+  if (attempt.providerMode === "production") {
+    if (!attempt.providerReferenceId) return;
+    const result = await dojahRequest(`/api/v1/kyc/verification?reference_id=${encodeURIComponent(attempt.providerReferenceId)}`, { method: "GET" });
+    if (result.reference_id !== attempt.providerReferenceId) {
+      throw new AppError("Dojah verification reference did not match the active session", 502, "IDENTITY_PROVIDER_INVALID_RESPONSE");
+    }
+    await applyAttemptStatus(attempt.id, classifyDojahNinResult(result, attempt.providerMode));
+    return;
+  }
+  await applyAttemptStatus(attempt.id, attemptStatus(input.providerStatus, attempt.providerMode));
 }
 
 export async function listDojahVerificationAttemptsForAdmin() {

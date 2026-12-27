@@ -52,6 +52,7 @@ export const env = {
   S3_FORCE_PATH_STYLE: (process.env.S3_FORCE_PATH_STYLE ?? "false").toLowerCase() === "true",
   S3_UPLOAD_MAX_BYTES: Number(process.env.S3_UPLOAD_MAX_BYTES ?? 5242880),
   RENT_SCORE_REQUEST_AMOUNT_NGN: Number(process.env.RENT_SCORE_REQUEST_AMOUNT_NGN ?? 5000),
+  RENTSURE_PROFILE_ACTIVATION_AMOUNT_NGN: Number(process.env.RENTSURE_PROFILE_ACTIVATION_AMOUNT_NGN ?? 1500),
   RENT_SCORE_MANUAL_BANK_NAME: process.env.RENT_SCORE_MANUAL_BANK_NAME ?? "",
   RENT_SCORE_MANUAL_ACCOUNT_NAME: process.env.RENT_SCORE_MANUAL_ACCOUNT_NAME ?? "",
   RENT_SCORE_MANUAL_ACCOUNT_NUMBER: process.env.RENT_SCORE_MANUAL_ACCOUNT_NUMBER ?? "",
@@ -74,6 +75,14 @@ export const env = {
   DOJAH_WEBHOOK_SECRET: process.env.DOJAH_WEBHOOK_SECRET ?? "",
   SENSITIVE_DATA_ENCRYPTION_KEY: process.env.SENSITIVE_DATA_ENCRYPTION_KEY ?? ""
 };
+
+if (!Number.isSafeInteger(env.RENT_SCORE_REQUEST_AMOUNT_NGN) || env.RENT_SCORE_REQUEST_AMOUNT_NGN <= 0) {
+  throw new Error("RENT_SCORE_REQUEST_AMOUNT_NGN must be a positive whole number of naira");
+}
+
+if (!Number.isSafeInteger(env.RENTSURE_PROFILE_ACTIVATION_AMOUNT_NGN) || env.RENTSURE_PROFILE_ACTIVATION_AMOUNT_NGN <= 0) {
+  throw new Error("RENTSURE_PROFILE_ACTIVATION_AMOUNT_NGN must be a positive whole number of naira");
+}
 
 if (env.DOJAH_MODE !== "sandbox" && env.DOJAH_MODE !== "production") {
   throw new Error("DOJAH_MODE must be either sandbox or production");

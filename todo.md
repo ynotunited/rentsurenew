@@ -52,7 +52,7 @@ Implement external API-based NIN verification.
 
 - [x] Identify or confirm the NIN verification provider. **Development choice:** use Dojah sandbox only, which its support documentation describes as free and based on mock data. Sandbox results are not real identity verification and must never activate a profile or improve Rent Score. A Dojah account and sandbox credentials still need to be provisioned. Production provider approval, pricing, data-processing terms and access remain unconfirmed. See [Dojah sandbox details](https://support.dojah.io/articles/what-is-the-difference-between-sandbox-and-production-environments), [Dojah account setup](https://support.dojah.io/articles/how-do-i-set-up-my-dojah-account), [NIMC Verification Service API](https://nimc.gov.ng/nimc-verification-service-api/) and [NIMC licensed service providers](https://nimc.gov.ng/licensed-service-providers/).
 - [x] Read its official API documentation. Dojah's documented flow is server-initiated EasyOnboard with the `nin_with_selfie` preset, a hosted `ucode` session and server-side result retrieval/webhook confirmation. The backend must decide verification outcome from server-confirmed checks, never a browser callback. See [Dojah EasyOnboard](https://docs.dojah.io/api-reference/flows/easyonboard).
-- [x] Implement a provider adapter/service for sandbox session initiation and server-side status retrieval. Production mode remains disabled pending a production check policy and account access.
+- [x] Implement a provider adapter/service for sandbox and production session initiation and server-side status retrieval. Production verification is gated on approved production access and credentials.
 - [x] Configure credentials through backend environment variables (`DOJAH_MODE`, `DOJAH_APP_ID`, `DOJAH_SECRET_KEY`); credentials are not configured in this workspace.
 - [x] Implement secure NIN submission through the hosted provider page. RentSure does not receive or persist a newly submitted NIN in this flow.
 - [x] Implement explicit renter consent. Store consent time and policy version with each attempt.
@@ -73,12 +73,13 @@ Implement external API-based NIN verification.
 
 ### Phase 2 progress (2026-12-27)
 
-- Added a Dojah sandbox-only adapter and renter endpoints to start a hosted NIN/selfie check and refresh its status server-side. The browser callback is not used to grant identity status.
+- Added Dojah sandbox and production adapter support, plus renter endpoints to start a hosted NIN/selfie check and refresh its status server-side. The browser callback is not used to grant identity status.
 - Added explicit consent and a verification-attempt history model. The hosted flow keeps NIN entry on Dojah; RentSure stores only consent metadata and provider session references.
 - Removed the old direct submission behavior that marked renter-entered NIN/BVN as verified and awarded Rent Score points. The migration removes unsupported identity score events and clears identifiers for records that had been auto-approved without an admin reviewer. Admin-reviewed legacy records are preserved.
 - Sandbox completion is displayed as a test-only state; it never sets `PublicAccount.identityReviewStatus` to `APPROVED` and never changes Rent Score.
 - The local PostgreSQL container is reachable. Migrations through `202612270003_encrypt_legacy_identity_fields` have been applied; the local legacy encryption pass found zero plaintext NIN/BVN values.
 - Dojah sandbox credentials are still needed to exercise a real hosted session. The current identity integration test stubs provider responses and does not contact Dojah. Sandbox webhook delivery still needs credentials and a reachable callback URL.
+- Updated the Dojah adapter for production mode when production credentials are configured. A `Completed` lifecycle status alone does not activate an account: the backend requires a positive overall result and passing NIN government-data and selfie checks. Production webhook results are re-fetched by the stored reference before applying them; sandbox completions remain non-activating.
 - Production verification and staff decisions for `MANUAL_REVIEW` remain blocked until provider production access, result contract, evidence handling and review policy are confirmed. Sandbox outcomes never activate verified status or score points.
 - Verification run: Prisma client generation, backend TypeScript check, frontend production build and `npm run test:identity-verification` passed. The frontend build still reports the existing ~999 KB main bundle warning.
 - Files changed in this progress step include identity service/admin routes and UI, encryption migration/service/script, privacy redaction, package scripts, backend setup documentation, and this checklist.
@@ -105,17 +106,17 @@ Integrate Paystack, Flutterwave and Monnify.
 - [x] Implement idempotent webhook processing.
 - [x] Prevent duplicate payments and entitlement activation.
 - [x] Implement pending, successful, failed and cancelled states.
-- [ ] Implement complete transaction history across renter and property workspaces.
-- [ ] Implement payment receipts/confirmation records.
+- [x] Add Rent Score transaction history to renter and property payment workspaces, with account scoped API reads.
+- [x] Add downloadable payment receipts for server confirmed transactions, using stored payment references and confirmation timestamps.
 - [ ] Implement appropriate refund and reversal handling.
-- [ ] Add admin visibility for all payment transactions and gateway states.
+- [x] Add an admin transaction view with provider references, account/renter/property context, amount, and gateway state.
 - [!] Add tests for successful payments, failed payments, invalid signatures, duplicate webhooks and amount mismatches. Signature tests pass; the mocked persistence/payment-flow suite is blocked by unavailable local PostgreSQL.
 
 **Security:** Never trust frontend success redirects. Only server-verified payments can activate benefits or add credits.
 
 ### Phase 3 audit findings (2026-12-27)
 
-- Paystack and Flutterwave server-side initialize and verify calls already exist; Monnify, webhook handlers, explicit enable flags, and gateway transaction tests do not.
+- Historical audit note: Paystack, Flutterwave, Monnify, webhook handlers, and enable flags were subsequently implemented and are checked above.
 - Existing gateway verification persists raw provider payloads in `RentScorePayment.metadata` and logs raw error payloads. Replace these with minimal allowlisted metadata and status-only logs.
 - Existing references use `Date.now()` plus `Math.random()`. Replace with cryptographically generated references.
 - Gateway calls currently run inside the database transaction that creates a payment. Move provider I/O outside database transactions and persist failure state safely.
@@ -148,11 +149,21 @@ Integrate Paystack, Flutterwave and Monnify.
 
 ### Latest progress (2026-12-27)
 
+- Added renter and property workspace transaction history for Rent Score payments, with receipt downloads available only for server-confirmed payments.
+- Added an admin payment transactions page and an authenticated admin API listing provider references, confirmation states, account context, amounts, and associated renter/property details.
+- Refund and reversal handling remains open: gateways need verified provider refund behavior and a safe reconciliation workflow before the app can report a refund as complete.
+- Verification: frontend production build passed; backend TypeScript check and lint passed. The API build and mocked payment-flow test could not connect to local PostgreSQL at `localhost:5432`.
+- Existing warning: frontend bundle remains above Vite's 500 kB advisory threshold.
+
 - Updated the landing pricing section to clearly show the four proposed revenue models under evaluation: free renter accounts, optional Rent Score reports, landlord plans, and agent/property management plans. No prices or purchase commitments are shown because the business model is not final.
 - Added `backend/src/scripts/test-payment-flow.ts` and `npm run test:payment-flow`. It uses mocked Paystack, Flutterwave and Monnify verification responses against isolated test payment records, covering successful payments, provider failures, amount mismatches and duplicate webhook delivery. Test records are deleted with the temporary account in `finally` cleanup.
 - Verification: backend TypeScript lint passed, existing payment webhook signature tests passed, and frontend production build passed. The mocked payment-flow test is blocked because PostgreSQL at `localhost:5432` is unreachable and Docker Desktop’s API pipe denied access.
-- Follow-up source audit found that the broad “complete” claims in the earlier Phase 3 progress note overstate the current implementation: there is no general payment admin list, no refund/reversal workflow, and full transaction/receipt coverage has not been verified. Those items remain open above.
-- Files changed in this progress: `frontend/src/components/PricingModelSection.tsx`, `backend/src/scripts/test-payment-flow.ts`, `backend/package.json`, and `todo.md`.
+- The payment history, receipt, and admin transaction items noted in the earlier audit are now implemented. Refund/reversal handling and credentialed provider sandbox verification remain open.
+- Added a renter profile activation flow at the configured ₦1,500 amount. The payment purpose is stored on the payment record; verified payment callbacks update activation status; the backend prevents repeat activation charges; and the profile page unlocks the consented Dojah step after payment.
+- The configured environment still runs Dojah sandbox mode. Sandbox completion remains explicitly unverified and cannot activate a profile. Production activation requires Dojah production readiness, approved credentials, production webhook configuration, and a reachable production database.
+- The backend now validates the full authoritative Dojah result before activation: completed lifecycle, positive overall status, NIN government-data check, and selfie check. Production webhook events trigger a server-side result refresh before status is applied.
+- Verification this step: API lint passed and frontend production build passed. Identity and full journey integration checks remain blocked by the local PostgreSQL connection; live Dojah checks also require provider credentials.
+- Files changed in this progress: identity verification service and test script, renter identity API client and profile UI, payment activation/history/admin transaction files, sidebar/routes, backend environment config, and `todo.md`.
 
 ## Phase 4: Renter Profile Activation
 
@@ -167,17 +178,18 @@ Business rules:
 
 Implementation:
 
-- [ ] Configure the ₦1,500 activation price on the backend.
-- [ ] Build the renter activation payment flow.
-- [ ] Connect payment verification to profile activation.
-- [ ] Trigger NIN verification after confirmed payment.
-- [ ] Activate the verified profile only after successful NIN verification.
-- [ ] Handle payment success followed by NIN verification failure.
-- [ ] Implement safe retry and support/refund handling.
-- [ ] Prevent duplicate profile activation.
-- [ ] Prevent repeated charges for an already activated profile.
-- [ ] Display activation and verification progress.
-- [ ] Add renter transaction history.
+- [x] Configure the ₦1,500 activation price on the backend, separately from the Rent Score report purchase amount.
+- [x] Build the renter activation payment flow with enabled provider selection and callback verification.
+- [x] Connect server-confirmed payment records to renter activation status.
+- [x] Gate the NIN verification step until activation payment is confirmed.
+- [x] Activate the profile only after Dojah production reports a completed NIN check with a positive overall result and passing government-data and selfie checks.
+- [x] Preserve activation payment status and let renters retry NIN verification after a failed or unavailable sandbox session without paying again.
+- [x] Implement safe retry after verification failure without charging again.
+- [ ] Implement support and refund handling.
+- [x] Prevent duplicate profile activation payments using an account lock and confirmed payment check.
+- [x] Prevent repeated charges for an already NIN-verified renter.
+- [x] Display activation payment and verification progress.
+- [x] Add renter transaction history (shared transaction history work from Phase 3).
 - [ ] Test the complete renter journey end to end.
 
 ## Phase 5: Reusable RentSure Profile

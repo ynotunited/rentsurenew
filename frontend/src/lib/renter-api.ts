@@ -249,7 +249,7 @@ export function saveRenterPassportPhoto(input: {
 
 export type RenterIdentityVerificationAttempt = {
   id: string;
-  providerMode: "sandbox";
+  providerMode: "sandbox" | "production";
   status: "STARTED" | "PENDING" | "VERIFIED" | "FAILED" | "ABANDONED" | "MANUAL_REVIEW" | "SANDBOX_COMPLETED";
   createdAt: string;
   completedAt?: string | null;
@@ -387,6 +387,34 @@ export function verifyRenterRentScorePayment(reference: string) {
     method: "POST",
     body: JSON.stringify({ reference })
   });
+}
+
+export type RenterProfileActivation = {
+  status: "NOT_PAID" | "PENDING_PAYMENT" | "PAYMENT_FAILED" | "PAID";
+  paymentId: string | null;
+  amountNgn: number;
+  paidAt: string | null;
+  paymentStatus: string | null;
+};
+
+export function getRenterProfileActivation() {
+  return apiFetch<RenterProfileActivation>("/api/renter/profile/activation");
+}
+
+export function createRenterProfileActivationPayment(input: {
+  provider: "PAYSTACK" | "FLUTTERWAVE" | "MONNIFY" | "MANUAL_TRANSFER";
+  callbackPath?: string;
+}) {
+  return apiFetch<{
+    paymentId: string;
+    provider: "PAYSTACK" | "FLUTTERWAVE" | "MONNIFY" | "MANUAL_TRANSFER";
+    status: "PENDING" | "PENDING_ACTION" | "AWAITING_MANUAL_CONFIRMATION" | "SUCCEEDED" | "FAILED" | "CANCELLED";
+    amountNgn: number;
+    currency: string;
+    reference: string;
+    checkoutUrl?: string | null;
+    manualTransfer?: { bankName: string; accountName: string; accountNumber: string; reference: string; instructions: string } | null;
+  }>("/api/renter/profile/activation/payments", { method: "POST", body: JSON.stringify(input) });
 }
 
 export type ShareRecipientSearchResult = {
