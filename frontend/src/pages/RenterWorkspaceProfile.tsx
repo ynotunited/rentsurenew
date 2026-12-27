@@ -93,6 +93,13 @@ export default function RenterWorkspaceProfile() {
 
   if (!data) return null;
   const profile = data.profile;
+  const identityStatusLabel = profile.identityReviewStatus === "APPROVED"
+    ? "Identity verified"
+    : profile.identityReviewStatus === "PENDING"
+      ? "Identity review pending"
+      : profile.identityReviewStatus === "FAILED"
+        ? "Identity verification failed"
+        : "Identity not verified";
   const organizationName = profile.organizationName;
   const phoneError = profileDraft.phone.trim() && !isValidNigeriaPhone(profileDraft.phone) ? nigeriaPhoneMessage() : "";
   const onboarding = useMemo(() => getRenterOnboarding(profile), [profile]);
@@ -493,13 +500,14 @@ export default function RenterWorkspaceProfile() {
               <CardTitle className="text-lg">Profile state</CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
-              <Badge className="border-emerald-200 bg-emerald-50 text-emerald-700">
+              <Badge className={profile.identityReviewStatus === "APPROVED" ? "border-emerald-200 bg-emerald-50 text-emerald-700" : "border-amber-200 bg-amber-50 text-amber-800"}>
                 <BadgeCheck className="mr-1 h-3.5 w-3.5" />
-                Verified public account
+                {identityStatusLabel}
               </Badge>
               <InfoTile label="Email" value={profile.email} icon={Mail} />
               <InfoTile label="Phone" value={profile.phone || "-"} icon={Phone} />
               <InfoTile label="Profile created" value={formatDate(profile.createdAt)} icon={ShieldCheck} />
+              <InfoTile label="Profile last updated" value={formatDate(profile.updatedAt)} icon={ShieldCheck} />
             </CardContent>
           </Card>
         </div>

@@ -450,7 +450,8 @@ export async function getRenterDashboard(publicAccountId: string) {
       bvn: null,
       bvnVerifiedAt: account.bvnVerifiedAt,
       passportPhoto: toPublicDocumentAsset(account.passportPhotoDocument),
-      createdAt: account.createdAt
+      createdAt: account.createdAt,
+      updatedAt: account.updatedAt
     },
     rentScore,
     summary: {

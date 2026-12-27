@@ -165,7 +165,7 @@ Integrate Paystack, Flutterwave and Monnify.
 - Verification this step: API lint passed and frontend production build passed. Identity and full journey integration checks remain blocked by the local PostgreSQL connection; live Dojah checks also require provider credentials.
 - Files changed in this progress: identity verification service and test script, renter identity API client and profile UI, payment activation/history/admin transaction files, sidebar/routes, backend environment config, and `todo.md`.
 - Added full refund requests for confirmed payments, account-scoped request submission, and an admin review queue with processing, confirmed, failed, and declined states. The app stores the provider refund reference and audit trail; admins verify and execute the transfer in the provider dashboard before confirming it in RentSure. The app does not move funds.
-- A separate refund table and migration are ready. This workspace’s Prisma `.env` points to `localhost:5432`, which is unreachable here; applying the migration to the Neon deployment database and deploying this feature remain blocked until that database connection is available.
+- The refund table migration `202612270005_rent_score_refunds` was applied to Neon, and commit `465bc73` was deployed to the public Cloudflare preview. The landing page and API health endpoint both returned HTTP 200 after regenerating Prisma Client without `--no-engine`.
 
 ## Phase 4: Renter Profile Activation
 
@@ -192,7 +192,7 @@ Implementation:
 - [x] Prevent repeated charges for an already NIN-verified renter.
 - [x] Display activation payment and verification progress.
 - [x] Add renter transaction history (shared transaction history work from Phase 3).
-- [ ] Test the complete renter journey end to end.
+- [!] Test the complete renter journey end to end. Neon is connected and migrated, but the production preview has no configured Dojah sandbox credentials or enabled payment gateway credentials. Configure provider sandbox credentials and webhook callbacks before testing the real hosted payment and identity flow; mocked tests do not satisfy this item.
 
 ## Phase 5: Reusable RentSure Profile
 
@@ -202,7 +202,7 @@ Implementation:
 - [ ] Include Rent Score and available score breakdown.
 - [ ] Include rental history where available.
 - [ ] Distinguish verified and user-submitted information.
-- [ ] Display profile last-updated date.
+- [x] Display profile last-updated date.
 - [ ] Allow renters to view their complete profile.
 - [ ] Allow renters to share their profile securely.
 - [ ] Allow renters to approve or reject access requests.

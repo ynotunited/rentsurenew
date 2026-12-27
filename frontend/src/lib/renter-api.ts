@@ -37,6 +37,7 @@ export type RenterDashboardResponse = {
       viewUrl?: string | null;
     } | null;
     createdAt: string;
+    updatedAt: string;
   };
   rentScore: {
     summary: {
