@@ -32,7 +32,7 @@ export function MegaFooter() {
 
   useEffect(() => {
     let active = true;
-    const apiBase = (import.meta.env.VITE_API_BASE_URL || "http://localhost:4100").replace(/\/+$/, "");
+    const apiBase = (import.meta.env.VITE_API_BASE_URL || (import.meta.env.PROD ? "" : "http://localhost:4100")).replace(/\/+$/, "");
     const checkApi = async () => {
       const controller = new AbortController();
       const timeout = window.setTimeout(() => controller.abort(), 5000);

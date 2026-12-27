@@ -71,7 +71,9 @@ export function createApp() {
   }));
   app.use(express.urlencoded({ extended: true, limit: "10mb" }));
   app.use(morgan("dev"));
-  app.use("/uploads", express.static(path.resolve(process.cwd(), "uploads")));
+  if (process.env.RENTSURE_WORKER !== "true") {
+    app.use("/uploads", express.static(path.resolve(process.cwd(), "uploads")));
+  }
 
   app.use("/api", healthRoutes);
   app.use("/api", authRoutes);

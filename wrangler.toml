@@ -1,3 +1,16 @@
 name = "rentsure-preview"
 compatibility_date = "2026-12-27"
-pages_build_output_dir = "./frontend/dist"
+compatibility_flags = ["nodejs_compat"]
+main = "./backend/dist/worker.js"
+
+[assets]
+directory = "./frontend/dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+
+[vars]
+RENTSURE_WORKER = "true"
+NODE_ENV = "production"
+
+[triggers]
+crons = ["*/10 * * * *"]

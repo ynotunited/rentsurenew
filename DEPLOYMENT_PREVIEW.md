@@ -1,45 +1,46 @@
-# Reviewer preview deployment
+# RentSure reviewer preview
 
-This setup keeps the existing React/Vite, Express, Prisma, and PostgreSQL architecture. It is for a limited reviewer preview, not production use with real renter identity or payment data.
+The preview uses one Cloudflare Worker for the React/Vite app and Express API, with Neon PostgreSQL for data. This avoids the Render card requirement. Keep this preview limited to invited reviewers and test data.
 
-## Services
+## Build and deploy
 
-- Cloudflare Pages builds `frontend/dist` from GitHub. Set the production branch to `main`; Cloudflare can create preview deployments for pull requests and configured branches.
-- Render runs the existing Node API using the root `render.yaml` blueprint. Its free web service can spin down while idle, so the first API request after inactivity may be slow.
-- Neon supplies PostgreSQL. Its current free plan includes 100 compute hours and 1 GB storage per project; exceeding the free allowance suspends compute until the usage period resets. See [Neon plan limits](https://neon.com/docs/introduction/plans).
-- Cloudflare Access should allow only the reviewer email addresses on the Pages hostname(s). Apply it to the production Pages hostname and any stable preview branch alias that reviewers will use.
+The root `wrangler.toml` serves `frontend/dist` as static assets and routes `/api/*` and `/health` through the Express Worker. The Worker uses Neon’s serverless Prisma adapter and runs the notification email queue on a ten-minute Cron Trigger.
 
-## Cloudflare Pages build settings
+From the repository root:
 
-- Repository: `ynotunited/rentsurenew`
-- Production branch: `main`
-- Root directory: `/`
-- Build command: `npm ci && npm run build --workspace=@rentsure/web`
-- Build output directory: `frontend/dist`
-- Environment variable for both Production and Preview: `VITE_API_BASE_URL=https://<render-api-host>`
-- Configure preview builds for the chosen reviewer branch, for example `preview`.
+```powershell
+npm ci
+npm run build:preview
+npx wrangler login
+npx wrangler deploy
+```
 
-The `wrangler.toml` records the Pages project name and output directory. The `frontend/public/_redirects` file routes client-side React paths to `index.html`.
+Before the first deploy, set Worker secrets using Wrangler’s interactive prompt. Do not paste or commit secret values:
 
-## Render and Neon setup
+```powershell
+npx wrangler secret put DATABASE_URL
+npx wrangler secret put JWT_ACCESS_SECRET
+npx wrangler secret put JWT_REFRESH_SECRET
+npx wrangler secret put SENSITIVE_DATA_ENCRYPTION_KEY
+npx wrangler secret put APP_WEB_BASE_URL
+npx wrangler secret put APP_WEB_ALLOWED_ORIGINS
+```
 
-1. Create a Neon PostgreSQL project for the preview environment and copy its PostgreSQL connection string. Keep it private and do not commit it.
-2. In Render, create a Blueprint from this repository and apply `render.yaml`.
-3. Set `DATABASE_URL` to the Neon connection string in Render. The API build runs `prisma migrate deploy` against that database.
-4. After Render creates the service, set `APP_API_BASE_URL` to its HTTPS URL.
-5. Set `APP_WEB_BASE_URL` to the Cloudflare Pages production hostname and `APP_WEB_ALLOWED_ORIGINS` to a comma-separated list of the exact production and stable preview origins. Do not use a wildcard.
-6. Keep Dojah in sandbox mode. Leave payment providers disabled. Add email credentials only if reviewer signup and verification mail are needed.
-7. Deploy the API, then deploy the Pages site with the API URL in `VITE_API_BASE_URL`.
+`DATABASE_URL` should be Neon’s pooled connection string (`-pooler` in the hostname). `APP_WEB_BASE_URL` should be the deployed Worker origin, and `APP_WEB_ALLOWED_ORIGINS` should contain that exact origin. You can add optional provider secrets later; keep Dojah in sandbox mode and payment gateways disabled.
+
+Apply Prisma migrations to the dedicated Neon preview branch before serving real reviewer signups. All migration directories are now intended to be version controlled; `prisma migrate deploy` needs the full migration history.
+
+## Document uploads
+
+Persistent document storage is required before testing identity-document uploads. Configure Cloudflare R2 with its S3-compatible endpoint and credentials, then set `S3_BUCKET_NAME`, `S3_REGION=auto`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, and `S3_ENDPOINT` as Worker secrets. Leave `S3_PUBLIC_BASE_URL` unset so reads use signed URLs. The local filesystem fallback is disabled in Workers because it is not persistent.
 
 ## Reviewer access
 
-In Cloudflare Zero Trust, create a self-hosted Access application for the Pages hostname and add an `Allow` policy containing the reviewers’ exact email addresses. For changing deployment URLs, protect a stable named branch alias rather than a per-commit hash URL. Do not commit reviewer email addresses or provider credentials.
-
-Git-connected Pages deployments follow branch pushes and provide PR preview URLs. Access does not create separate databases; all preview and production UI deployments point to the configured preview API and database unless separate environment variables and services are created.
+The `workers.dev` URL is public until Cloudflare Access protects it. In Cloudflare Zero Trust, create a self-hosted Access application for the Worker hostname and add an allow policy for the reviewers’ exact email addresses. Do not share the URL until Access is active.
 
 ## Preview safety
 
-- Do not use real NIN/BVN, payment credentials, or production renter data in this preview.
-- Use dedicated preview secrets and a dedicated Neon database.
-- Leave all payment gateways disabled and Dojah in sandbox mode.
-- Free hosting and database quotas can suspend service or cause cold starts. This is suitable for invited reviewers, not an always-on production launch.
+- Use the dedicated Neon preview branch, not production data.
+- Do not enter real NIN/BVN values or payment details.
+- Keep Dojah in sandbox mode and payment providers disabled.
+- Neon can scale compute to zero while idle, so first requests can take longer.

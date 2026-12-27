@@ -10,6 +10,7 @@
     "start": "node dist/server.js",
     "build": "prisma migrate deploy && tsc -p tsconfig.json",
     "lint": "tsc --noEmit",
+    "build:worker": "esbuild src/worker.ts --bundle --platform=browser --format=esm --target=es2022 --packages=external --outfile=dist/worker.js",
     "prisma:gen": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
     "seed:demo": "ts-node-dev --exit-child --transpile-only src/scripts/seed-demo-accounts.ts",
@@ -26,6 +27,7 @@
     "test:managed-user-ids": "ts-node-dev --exit-child --transpile-only src/scripts/test-managed-user-ids.ts"
   },
   "dependencies": {
+    "@prisma/adapter-neon": "^6.19.3",
     "@prisma/client": "^6.19.2",
     "bcryptjs": "^3.0.3",
     "cors": "^2.8.5",
@@ -48,6 +50,7 @@
     "@types/node": "^25.0.9",
     "prisma": "^6.19.2",
     "ts-node-dev": "^2.0.0",
-    "typescript": "^5.9.3"
+    "typescript": "^5.9.3",
+    "wrangler": "^4.177.0"
   }
 }

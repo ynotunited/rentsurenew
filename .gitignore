@@ -34,17 +34,6 @@ lerna-debug.log*
 # Testing
 coverage/
 
-# Prisma
-backend/prisma/migrations/*
-!backend/prisma/migrations/202612270001_newsletter_subscribers/
-!backend/prisma/migrations/202612270001_newsletter_subscribers/**
-!backend/prisma/migrations/202612270002_dojah_identity_sandbox/
-!backend/prisma/migrations/202612270002_dojah_identity_sandbox/**
-!backend/prisma/migrations/202612270003_encrypt_legacy_identity_fields/
-!backend/prisma/migrations/202612270003_encrypt_legacy_identity_fields/**
-!backend/prisma/migrations/202612270004_add_monnify_provider/
-!backend/prisma/migrations/202612270004_add_monnify_provider/**
-
 # Vite
 frontend/.vite/
 

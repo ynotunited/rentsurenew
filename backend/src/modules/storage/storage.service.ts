@@ -382,6 +382,10 @@ export async function saveLocalPublicDocumentUpload(input: {
   fileSize: number;
   base64Data: string;
 }) {
+  if (process.env.RENTSURE_WORKER === "true") {
+    throw new AppError("Persistent document storage is not configured", 503, "STORAGE_NOT_CONFIGURED");
+  }
+
   assertValidDocumentUpload({
     documentType: input.documentType,
     contentType: input.contentType,
