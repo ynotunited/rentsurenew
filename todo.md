@@ -196,14 +196,14 @@ Implementation:
 
 ## Phase 5: Reusable RentSure Profile
 
-- [ ] Ensure every renter has one reusable RentSure Profile.
+- [x] Ensure every renter account has one reusable RentSure Profile backed by its `PublicAccount` record.
 - [ ] Prevent duplicate profiles for the same renter.
-- [ ] Include identity verification status.
-- [ ] Include Rent Score and available score breakdown.
+- [x] Include identity verification status.
+- [x] Include Rent Score and available score breakdown.
 - [ ] Include rental history where available.
-- [ ] Distinguish verified and user-submitted information.
+- [x] Distinguish verified identity status from renter-submitted profile details.
 - [x] Display profile last-updated date.
-- [ ] Allow renters to view their complete profile.
+- [x] Allow renters to view their profile details, identity status, Rent Score breakdown and available linked rental activity.
 - [ ] Allow renters to share their profile securely.
 - [ ] Allow renters to approve or reject access requests.
 - [ ] Allow renters to revoke future access where supported.

@@ -11,7 +11,7 @@ import { PassportPhotoCard } from "@/components/PassportPhotoCard";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useRenterWorkspace } from "@/lib/renter-workspace-context";
 import { getErrorMessage } from "@/lib/errors";
-import { formatDate } from "@/lib/renter-workspace-presenters";
+import { formatDate, rentScoreBandLabel, scoreBandBadgeClass } from "@/lib/renter-workspace-presenters";
 import { getRenterOnboarding } from "@/lib/onboarding";
 import { isValidNigeriaPhone, nigeriaPhoneMessage } from "@/lib/phone";
 import { preparePassportPhotoUpload, uploadPublicAccountDocument } from "@/lib/upload";
@@ -260,6 +260,75 @@ export default function RenterWorkspaceProfile() {
           </CardContent>
         </Card>
       ) : null}
+
+      <Card className="border-[var(--rentsure-blue-soft)] bg-[linear-gradient(135deg,#ffffff,#f5f8ff)] shadow-sm">
+        <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div>
+            <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--rentsure-blue)]">Reusable renter profile</p>
+            <CardTitle className="mt-2 text-xl">Your RentSure profile</CardTitle>
+            <p className="mt-1 text-sm text-slate-600">Your profile, Rent Score and rental activity are kept together for the applications you choose to share.</p>
+          </div>
+          <Badge className={profile.identityReviewStatus === "APPROVED" ? "w-fit border-emerald-200 bg-emerald-50 text-emerald-700" : "w-fit border-amber-200 bg-amber-50 text-amber-800"}>
+            <BadgeCheck className="mr-1 h-3.5 w-3.5" />
+            {identityStatusLabel}
+          </Badge>
+        </CardHeader>
+        <CardContent className="space-y-5">
+          <div className="grid gap-4 lg:grid-cols-[0.8fr_1.2fr]">
+            <div className="rounded-2xl border border-blue-100 bg-white p-5">
+              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">Rent Score</p>
+              <div className="mt-2 flex flex-wrap items-end gap-3">
+                <p className="text-4xl font-bold tracking-tight text-slate-950">{data.rentScore.summary.score}<span className="ml-1 text-lg font-medium text-slate-400">/{data.rentScore.summary.maxScore}</span></p>
+                <Badge className={scoreBandBadgeClass(data.rentScore.summary.scoreBand)}>{rentScoreBandLabel(data.rentScore.summary.scoreBand)}</Badge>
+              </div>
+              <p className="mt-3 text-sm text-slate-600">Calculated from information and rental activity recorded on RentSure. It does not guarantee a rental outcome.</p>
+            </div>
+            <div className="rounded-2xl border border-slate-200 bg-white p-5">
+              <div className="flex items-center justify-between gap-3">
+                <p className="text-sm font-semibold text-slate-900">Score breakdown</p>
+                <span className="text-xs text-slate-500">{data.rentScore.breakdown.length} factors</span>
+              </div>
+              {data.rentScore.breakdown.length ? (
+                <div className="mt-3 divide-y divide-slate-100">
+                  {data.rentScore.breakdown.map((factor) => (
+                    <div key={factor.ruleId} className="flex items-center justify-between gap-4 py-2.5 text-sm">
+                      <span className="min-w-0 text-slate-700">{factor.name}</span>
+                      <span className={`shrink-0 font-semibold ${factor.contribution >= 0 ? "text-emerald-700" : "text-rose-700"}`}>
+                        {factor.contribution > 0 ? "+" : ""}{factor.contribution}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              ) : <p className="mt-3 text-sm text-slate-600">No score factors have been recorded yet.</p>}
+            </div>
+          </div>
+          <div className="rounded-2xl border border-slate-200 bg-white p-5">
+            <div className="flex flex-wrap items-end justify-between gap-2">
+              <div>
+                <p className="text-sm font-semibold text-slate-900">Rental activity on RentSure</p>
+                <p className="mt-1 text-xs text-slate-500">Linked property applications and records available to your account.</p>
+              </div>
+              <span className="text-xs text-slate-500">Updated {formatDate(profile.updatedAt)}</span>
+            </div>
+            {data.linkedCases.length ? (
+              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                {data.linkedCases.map((item) => (
+                  <div key={item.id} className="rounded-xl border border-slate-100 bg-slate-50 p-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold text-slate-900">{item.property.name}</p>
+                        <p className="mt-1 text-xs text-slate-600">{[item.property.city, item.property.state].filter(Boolean).join(", ") || "Location not provided"}</p>
+                      </div>
+                      <Badge variant="outline" className="shrink-0 bg-white">{item.decision || item.status.replaceAll("_", " ")}</Badge>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : <p className="mt-3 text-sm text-slate-600">No rental activity has been linked to your profile yet.</p>}
+          </div>
+          <p className="text-xs text-slate-500">Contact, address and employment details in the form below are provided by you. Identity verification is shown separately above.</p>
+        </CardContent>
+      </Card>
 
       <PassportPhotoCard
         name={organizationName || `${profileDraft.firstName} ${profileDraft.lastName}`.trim() || profile.email}
