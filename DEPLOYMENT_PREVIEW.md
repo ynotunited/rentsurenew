@@ -2,9 +2,11 @@
 
 The preview uses one Cloudflare Worker for the React/Vite app and Express API, with Neon PostgreSQL for data. This avoids the Render card requirement. Keep this preview limited to invited reviewers and test data.
 
-## Build and deploy
+## Safe first deploy
 
-The root `wrangler.toml` serves `frontend/dist` as static assets and routes `/api/*` and `/health` through the Express Worker. The Worker uses Neon’s serverless Prisma adapter and runs the notification email queue on a ten-minute Cron Trigger.
+The root `wrangler.toml` serves `frontend/dist` as static assets and routes `/api/*` and `/health` through the Express Worker. The Worker uses Neon’s serverless Prisma adapter and runs the notification email queue on a ten-minute Cron Trigger. First deploy with `wrangler.bootstrap.toml`; that config has no public Worker URL and no scheduled job.
+
+Before creating the preview branch, confirm the Neon `production` branch has no real renter data. Neon branches copy their parent’s data. If it contains real data, create a separate Neon project for preview instead.
 
 From the repository root:
 
@@ -12,23 +14,37 @@ From the repository root:
 npm ci
 npm run build:preview
 npx wrangler login
+npx wrangler deploy --config wrangler.bootstrap.toml
+```
+
+After that bootstrap deploy, add Worker secrets through Wrangler’s interactive prompt, using the same bootstrap config. Do not paste secret values into chat or commit them:
+
+```powershell
+npx wrangler secret put DATABASE_URL --config wrangler.bootstrap.toml
+npx wrangler secret put JWT_ACCESS_SECRET --config wrangler.bootstrap.toml
+npx wrangler secret put JWT_REFRESH_SECRET --config wrangler.bootstrap.toml
+npx wrangler secret put SENSITIVE_DATA_ENCRYPTION_KEY --config wrangler.bootstrap.toml
+npx wrangler secret put APP_WEB_BASE_URL --config wrangler.bootstrap.toml
+npx wrangler secret put APP_WEB_ALLOWED_ORIGINS --config wrangler.bootstrap.toml
+```
+
+`DATABASE_URL` should be Neon’s pooled connection string (`-pooler` in the hostname). Set both origin values to the final `https://rentsure-preview.<your-workers-subdomain>.workers.dev` origin. The subdomain is visible in Workers & Pages > Overview. You can add optional provider secrets later; keep Dojah in sandbox mode and payment gateways disabled.
+
+Before opening a public URL, apply Prisma migrations to the dedicated Neon preview branch. Use a direct (non-pooler) Neon connection string for the migration command, and the pooled URL for the Worker secret. For example, enter the direct URL only at the local prompt:
+
+```powershell
+$env:DATABASE_URL = Read-Host "Direct Neon preview connection string"
+npm exec --workspace=@rentsure/api -- prisma migrate deploy
+Remove-Item Env:DATABASE_URL
+```
+
+Then, in Cloudflare Workers & Pages, open `rentsure-preview` > **Access** and enable the Worker-level Access policy for the production Worker. Add an Allow rule for `webxpresstech@gmail.com` and `ynotunited@gmail.com`, using One-time PIN as the login method. Worker-level Access protects every URL associated with the Worker. Only after Access is active, deploy the public reviewer URL and Cron Trigger:
+
+```powershell
 npx wrangler deploy
 ```
 
-Before the first deploy, set Worker secrets using Wrangler’s interactive prompt. Do not paste or commit secret values:
-
-```powershell
-npx wrangler secret put DATABASE_URL
-npx wrangler secret put JWT_ACCESS_SECRET
-npx wrangler secret put JWT_REFRESH_SECRET
-npx wrangler secret put SENSITIVE_DATA_ENCRYPTION_KEY
-npx wrangler secret put APP_WEB_BASE_URL
-npx wrangler secret put APP_WEB_ALLOWED_ORIGINS
-```
-
-`DATABASE_URL` should be Neon’s pooled connection string (`-pooler` in the hostname). `APP_WEB_BASE_URL` should be the deployed Worker origin, and `APP_WEB_ALLOWED_ORIGINS` should contain that exact origin. You can add optional provider secrets later; keep Dojah in sandbox mode and payment gateways disabled.
-
-Apply Prisma migrations to the dedicated Neon preview branch before serving real reviewer signups. All migration directories are now intended to be version controlled; `prisma migrate deploy` needs the full migration history.
+All migration directories are version controlled so `prisma migrate deploy` can apply the full history.
 
 ## Document uploads
 
