@@ -1,4 +1,4 @@
-import { httpServerHandler } from "cloudflare:node";
+import { handleAsNodeRequest } from "cloudflare:node";
 
 type WorkerBindings = {
   ASSETS: { fetch(request: Request): Promise<Response> };
@@ -29,7 +29,7 @@ export default {
     }
 
     await ensureApiServer(env);
-    return httpServerHandler({ port: 8787 })(request);
+    return handleAsNodeRequest(8787, request);
   },
   async scheduled(
     _controller: { scheduledTime: number; cron: string },
