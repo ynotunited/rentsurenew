@@ -24,8 +24,8 @@ export function AppLayout() {
   }, []);
 
   return (
-    <div className="min-h-screen bg-muted/30">
-      <div className="flex min-h-screen">
+    <div className="h-dvh min-h-0 overflow-hidden bg-[#f4f7fc]">
+      <div className="flex h-full min-h-0">
         <div
           className={cx(
             "fixed inset-0 z-40 bg-black/40 backdrop-blur-sm transition-opacity md:hidden",
@@ -47,11 +47,11 @@ export function AppLayout() {
           </div>
         </aside>
 
-        <aside className="hidden md:block md:w-64 md:border border-slate-300 md:bg-background">
-          <Sidebar />
+        <aside aria-label="Staff workspace navigation" className="hidden h-full shrink-0 bg-[#f4f7fc] p-2 md:flex md:w-[88px]">
+          <Sidebar compact />
         </aside>
 
-        <div className="flex flex-1 flex-col">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <Topbar onMenu={() => setSidebarOpen(true)} />
           {networkBusy || isGlobalSubmitting ? (
             <div className="h-1 w-full overflow-hidden bg-[var(--rentsure-blue-soft)]">
@@ -59,11 +59,9 @@ export function AppLayout() {
             </div>
           ) : null}
 
-          <main className="relative flex-1 overflow-y-auto p-4 md:p-6">
-            <div className="mx-auto max-w-7xl">
-              <div className="rounded-xl bg-background p-4 md:p-6 shadow-sm">
-                <Outlet />
-              </div>
+          <main className="relative min-h-0 flex-1 overflow-y-auto px-3 py-4 sm:px-5 md:px-7 md:py-7">
+            <div className="mx-auto max-w-[1440px]">
+              <Outlet />
             </div>
           </main>
         </div>

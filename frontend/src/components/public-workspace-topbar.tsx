@@ -6,52 +6,46 @@ import { useNavigate } from "react-router-dom";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 
+function greeting() {
+  const hour = new Date().getHours();
+  return hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
+}
+
 export function PublicWorkspaceTopbar() {
   const nav = useNavigate();
   const userName = localStorage.getItem("userName") || "RentSure user";
   const userRole = (localStorage.getItem("userRole") || "LANDLORD").toLowerCase();
   const userPhotoUrl = localStorage.getItem("userPhotoUrl") || "";
   const [photoFailed, setPhotoFailed] = useState(false);
+  const [localDate, setLocalDate] = useState("");
   useEffect(() => {
     setPhotoFailed(false);
   }, [userPhotoUrl]);
+  useEffect(() => {
+    setLocalDate(new Intl.DateTimeFormat("en-NG", { timeZone: "Africa/Lagos", weekday: "short", day: "numeric", month: "short" }).format(new Date()));
+  }, []);
 
   return (
-    <header className="sticky top-0 z-30 border-b border-slate-200 bg-gradient-to-b from-white via-white to-slate-50 backdrop-blur">
-      <div className="flex min-h-14 items-center justify-between gap-3 px-3 py-2 md:px-6">
+    <header className="sticky top-0 z-30 border-b border-[#e2e9f4] bg-[#f4f7fc]/95 backdrop-blur">
+      <div className="flex min-h-[76px] items-center justify-between gap-3 px-4 sm:px-5 md:px-7">
         <div className="min-w-0">
-          <div className="text-sm font-semibold tracking-tight text-[var(--rentsure-blue)] md:text-base">Workspace</div>
+          <p className="truncate text-base font-semibold tracking-tight text-[#14213d] sm:text-lg">{greeting()}, {userName.split(" ")[0]}</p>
+          <p className="mt-0.5 flex items-center gap-1.5 text-xs text-[#64718b]"><Building2 className="h-3.5 w-3.5 text-[var(--rentsure-blue)]" aria-hidden="true" />Your property workspace</p>
         </div>
-
-        <div className="flex items-center gap-2 md:gap-3">
-          <div className="hidden items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 lg:flex">
-            <Building2 className="h-4 w-4 text-[var(--rentsure-blue)]" />
-            <span className="text-sm text-slate-600">RentSure Operations</span>
-          </div>
+        <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+          {localDate ? <span className="hidden rounded-full border border-[#dfe7f5] bg-white px-3.5 py-2 text-xs font-medium text-[#4d5b76] sm:inline-flex">{localDate}</span> : null}
           {userRole === "landlord" ? <MessagingShortcut /> : null}
           <NotificationBell />
-          <Button variant="ghost" className="rounded-lg px-2" onClick={() => nav("/account/profile")} title="My profile">
-            <Avatar className="h-8 w-8 rounded-lg md:h-9 md:w-9">
-              {userPhotoUrl && !photoFailed ? (
-                <AvatarImage
-                  src={userPhotoUrl}
-                  alt={userName}
-                  className="object-cover"
-                  onError={() => {
-                    setPhotoFailed(true);
-                    localStorage.removeItem("userPhotoUrl");
-                  }}
-                />
-              ) : null}
-              <AvatarFallback className="rounded-lg bg-gradient-to-br from-[var(--rentsure-blue)] to-[var(--rentsure-blue-deep)] text-sm font-medium text-white">
-                {userName.charAt(0).toUpperCase()}
-              </AvatarFallback>
+          <Button variant="ghost" className="rounded-full px-1.5 sm:px-2" onClick={() => nav("/account/profile")} title="My profile">
+            <Avatar className="h-9 w-9 rounded-full ring-2 ring-white">
+              {userPhotoUrl && !photoFailed ? <AvatarImage src={userPhotoUrl} alt={userName} className="object-cover" onError={() => { setPhotoFailed(true); localStorage.removeItem("userPhotoUrl"); }} /> : null}
+              <AvatarFallback className="rounded-full bg-[var(--rentsure-blue)] text-sm font-semibold text-white">{userName.charAt(0).toUpperCase()}</AvatarFallback>
             </Avatar>
             <div className="ml-2 hidden text-left md:block">
-              <div className="text-xs capitalize text-muted-foreground">{userRole}</div>
-              <div className="text-sm font-semibold text-[var(--rentsure-blue)]">{userName}</div>
+              <div className="text-[11px] capitalize text-[#6b7890]">{userRole}</div>
+              <div className="max-w-40 truncate text-xs font-semibold text-[#14213d]">{userName}</div>
             </div>
-            <UserCircle2 className="h-4 w-4 text-[var(--rentsure-blue)] md:hidden" />
+            <UserCircle2 className="ml-1 h-4 w-4 text-[var(--rentsure-blue)] md:hidden" aria-hidden="true" />
           </Button>
         </div>
       </div>

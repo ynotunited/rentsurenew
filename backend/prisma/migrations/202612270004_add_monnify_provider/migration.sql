@@ -1,0 +1,1 @@
+ALTER TYPE "RentScorePaymentProvider" ADD VALUE IF NOT EXISTS 'MONNIFY';

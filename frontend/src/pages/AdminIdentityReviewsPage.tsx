@@ -9,6 +9,8 @@ import { getErrorMessage } from "@/lib/errors";
 import {
   listPendingIdentityReviews,
   reviewIdentitySubmission,
+  listAdminIdentityVerifications,
+  type AdminIdentityVerificationAttempt,
   type PendingIdentityReviewItem
 } from "@/lib/rent-score-api";
 
@@ -21,6 +23,7 @@ function formatDate(value?: string | null) {
 
 export default function AdminIdentityReviewsPage() {
   const [items, setItems] = useState<PendingIdentityReviewItem[]>([]);
+  const [verificationAttempts, setVerificationAttempts] = useState<AdminIdentityVerificationAttempt[]>([]);
   const [loading, setLoading] = useState(true);
   const [submittingId, setSubmittingId] = useState<string | null>(null);
   const [commentsById, setCommentsById] = useState<Record<string, string>>({});
@@ -28,11 +31,16 @@ export default function AdminIdentityReviewsPage() {
   async function loadItems() {
     try {
       setLoading(true);
-      const response = await listPendingIdentityReviews();
-      setItems(response.items);
+      const [legacyResponse, verificationResponse] = await Promise.all([
+        listPendingIdentityReviews(),
+        listAdminIdentityVerifications()
+      ]);
+      setItems(legacyResponse.items);
+      setVerificationAttempts(verificationResponse.items);
     } catch (error: unknown) {
       toast.error(getErrorMessage(error, "Failed to load identity reviews"));
       setItems([]);
+      setVerificationAttempts([]);
     } finally {
       setLoading(false);
     }
@@ -156,6 +164,45 @@ export default function AdminIdentityReviewsPage() {
                   </div>
                 ))}
               </div>
+            </div>
+          ) : null}
+        </CardContent>
+      </Card>
+
+      <Card className="border-slate-200 shadow-sm">
+        <CardHeader>
+          <CardTitle className="text-lg">Dojah verification attempts</CardTitle>
+          <p className="text-sm text-slate-600">Provider session history only. Sandbox outcomes are mock data and cannot verify an account or affect its Rent Score.</p>
+        </CardHeader>
+        <CardContent>
+          {loading ? <p className="text-sm text-muted-foreground">Loading provider attempts...</p> : null}
+          {!loading && !verificationAttempts.length ? <p className="text-sm text-muted-foreground">No provider attempts recorded.</p> : null}
+          {!loading && verificationAttempts.length ? (
+            <div className="overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Renter</TableHead>
+                    <TableHead>Mode</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead>Started</TableHead>
+                    <TableHead>Completed</TableHead>
+                    <TableHead>Failure code</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {verificationAttempts.map((attempt) => (
+                    <TableRow key={attempt.id}>
+                      <TableCell><span className="font-medium">{attempt.renterName}</span><br /><span className="text-xs text-muted-foreground">{attempt.renterEmail}</span></TableCell>
+                      <TableCell className="capitalize">{attempt.providerMode}</TableCell>
+                      <TableCell><Badge variant={attempt.status === "FAILED" ? "destructive" : "outline"}>{attempt.status.replaceAll("_", " ")}</Badge></TableCell>
+                      <TableCell>{formatDate(attempt.createdAt)}</TableCell>
+                      <TableCell>{formatDate(attempt.completedAt)}</TableCell>
+                      <TableCell>{attempt.failureCode || "-"}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
             </div>
           ) : null}
         </CardContent>

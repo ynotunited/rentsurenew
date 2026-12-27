@@ -16,6 +16,12 @@ function isBlank(value: string) {
   return !value.trim();
 }
 
+function optionalBoolean(name: string, fallback: boolean) {
+  const value = process.env[name];
+  if (value === undefined) return fallback;
+  return value.toLowerCase() === "true";
+}
+
 export const env = {
   PORT: Number(process.env.PORT ?? 4100),
   DATABASE_URL: requireEnv("DATABASE_URL"),
@@ -24,6 +30,7 @@ export const env = {
   JWT_ACCESS_EXPIRES_IN: process.env.JWT_ACCESS_EXPIRES_IN ?? "15m",
   JWT_REFRESH_EXPIRES_IN: process.env.JWT_REFRESH_EXPIRES_IN ?? "30d",
   APP_WEB_BASE_URL: process.env.APP_WEB_BASE_URL ?? "http://localhost:5173",
+  APP_WEB_ALLOWED_ORIGINS: (process.env.APP_WEB_ALLOWED_ORIGINS ?? "").split(",").map((origin) => origin.trim().replace(/\/+$/, "")).filter(Boolean),
   APP_API_BASE_URL: process.env.APP_API_BASE_URL ?? "",
   RESEND_API_KEY: process.env.RESEND_API_KEY ?? "",
   RESEND_FROM_EMAIL: process.env.RESEND_FROM_EMAIL ?? "",
@@ -49,9 +56,32 @@ export const env = {
   RENT_SCORE_MANUAL_ACCOUNT_NAME: process.env.RENT_SCORE_MANUAL_ACCOUNT_NAME ?? "",
   RENT_SCORE_MANUAL_ACCOUNT_NUMBER: process.env.RENT_SCORE_MANUAL_ACCOUNT_NUMBER ?? "",
   RENT_SCORE_MANUAL_INSTRUCTIONS: process.env.RENT_SCORE_MANUAL_INSTRUCTIONS ?? "",
+  RENT_SCORE_MANUAL_TRANSFER_ENABLED: optionalBoolean("RENT_SCORE_MANUAL_TRANSFER_ENABLED", process.env.NODE_ENV !== "production"),
   PAYSTACK_SECRET_KEY: process.env.PAYSTACK_SECRET_KEY ?? "",
-  FLUTTERWAVE_SECRET_KEY: process.env.FLUTTERWAVE_SECRET_KEY ?? ""
+  PAYSTACK_ENABLED: optionalBoolean("PAYSTACK_ENABLED", Boolean(process.env.PAYSTACK_SECRET_KEY)),
+  PAYSTACK_WEBHOOK_SECRET: process.env.PAYSTACK_WEBHOOK_SECRET ?? "",
+  FLUTTERWAVE_SECRET_KEY: process.env.FLUTTERWAVE_SECRET_KEY ?? "",
+  FLUTTERWAVE_ENABLED: optionalBoolean("FLUTTERWAVE_ENABLED", Boolean(process.env.FLUTTERWAVE_SECRET_KEY)),
+  FLUTTERWAVE_WEBHOOK_SECRET_HASH: process.env.FLUTTERWAVE_WEBHOOK_SECRET_HASH ?? "",
+  MONNIFY_MODE: (process.env.MONNIFY_MODE ?? "sandbox").toLowerCase(),
+  MONNIFY_API_KEY: process.env.MONNIFY_API_KEY ?? "",
+  MONNIFY_SECRET_KEY: process.env.MONNIFY_SECRET_KEY ?? "",
+  MONNIFY_CONTRACT_CODE: process.env.MONNIFY_CONTRACT_CODE ?? "",
+  MONNIFY_ENABLED: optionalBoolean("MONNIFY_ENABLED", Boolean(process.env.MONNIFY_API_KEY && process.env.MONNIFY_SECRET_KEY && process.env.MONNIFY_CONTRACT_CODE)),
+  DOJAH_MODE: (process.env.DOJAH_MODE ?? "sandbox").toLowerCase(),
+  DOJAH_APP_ID: process.env.DOJAH_APP_ID ?? "",
+  DOJAH_SECRET_KEY: process.env.DOJAH_SECRET_KEY ?? "",
+  DOJAH_WEBHOOK_SECRET: process.env.DOJAH_WEBHOOK_SECRET ?? "",
+  SENSITIVE_DATA_ENCRYPTION_KEY: process.env.SENSITIVE_DATA_ENCRYPTION_KEY ?? ""
 };
+
+if (env.DOJAH_MODE !== "sandbox" && env.DOJAH_MODE !== "production") {
+  throw new Error("DOJAH_MODE must be either sandbox or production");
+}
+
+if (env.MONNIFY_MODE !== "sandbox" && env.MONNIFY_MODE !== "production") {
+  throw new Error("MONNIFY_MODE must be either sandbox or production");
+}
 
 if (process.env.NODE_ENV === "production") {
   if (isLocalhostUrl(env.APP_WEB_BASE_URL)) {

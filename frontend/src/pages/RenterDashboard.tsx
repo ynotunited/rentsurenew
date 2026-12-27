@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { BadgeCheck, CreditCard, FileBadge2, Home, ShieldCheck, Sparkles } from "lucide-react";
+import { BadgeCheck, CreditCard, Home, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -15,7 +15,6 @@ import { rentScoreDriverDetail } from "@/lib/renter-workspace-presenters";
 import {
   confirmRenterPayment,
   getRenterDashboard,
-  submitRenterIdentityForReview,
   updateRenterProfile,
   type RenterDashboardResponse
 } from "@/lib/renter-api";
@@ -58,7 +57,6 @@ export default function RenterDashboard() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [profileSaving, setProfileSaving] = useState(false);
-  const [identitySaving, setIdentitySaving] = useState<"NIN" | "BVN" | null>(null);
   const [profileDraft, setProfileDraft] = useState({
     firstName: "",
     lastName: "",
@@ -68,8 +66,6 @@ export default function RenterDashboard() {
     address: "",
     notes: ""
   });
-  const [nin, setNin] = useState("");
-  const [bvn, setBvn] = useState("");
   const [paymentNoteById, setPaymentNoteById] = useState<Record<string, string>>({});
   const [receiptById, setReceiptById] = useState<Record<string, string>>({});
 
@@ -88,8 +84,6 @@ export default function RenterDashboard() {
         address: response.profile.address || "",
         notes: response.profile.notes || ""
       });
-      setNin(response.profile.nin || "");
-      setBvn(response.profile.bvn || "");
     } catch (error: unknown) {
       const message = getErrorMessage(error, "Failed to load renter dashboard");
       setLoadError(message);
@@ -130,22 +124,6 @@ export default function RenterDashboard() {
       toast.error(getErrorMessage(error, "Failed to update profile"));
     } finally {
       setProfileSaving(false);
-    }
-  }
-
-  async function verifyIdentity(type: "NIN" | "BVN") {
-    try {
-      setIdentitySaving(type);
-      const response = await submitRenterIdentityForReview({
-        verificationType: type,
-        value: type === "NIN" ? nin : bvn
-      });
-      setData(response);
-      toast.success(`${type} updated and rent score recalculated`);
-    } catch (error: unknown) {
-      toast.error(getErrorMessage(error, `Failed to submit ${type}`));
-    } finally {
-      setIdentitySaving(null);
     }
   }
 
@@ -257,7 +235,7 @@ export default function RenterDashboard() {
               <div className="mt-4 grid gap-3 md:grid-cols-3">
                 <ScoreAction
                   label="Identity"
-                  value={data.profile.ninVerifiedAt || data.profile.bvnVerifiedAt ? "Verified in progress" : "Validate NIN or BVN"}
+                  value={data.profile.identityReviewStatus === "APPROVED" ? "Verified" : "Not verified"}
                 />
                 <ScoreAction
                   label="Payments"
@@ -315,22 +293,11 @@ export default function RenterDashboard() {
               <CardTitle className="text-lg">Identity validation</CardTitle>
             </CardHeader>
             <CardContent className="space-y-5">
-              <IdentityBlock
-                label="NIN"
-                value={nin}
-                onChange={setNin}
-                verifiedAt={data.profile.ninVerifiedAt}
-                loading={identitySaving === "NIN"}
-                onVerify={() => void verifyIdentity("NIN")}
-              />
-              <IdentityBlock
-                label="BVN"
-                value={bvn}
-                onChange={setBvn}
-                verifiedAt={data.profile.bvnVerifiedAt}
-                loading={identitySaving === "BVN"}
-                onVerify={() => void verifyIdentity("BVN")}
-              />
+              <div className="rounded-2xl border border-slate-200 bg-white p-4">
+                <p className="font-semibold text-slate-950">Identity verification</p>
+                <p className="mt-1 text-sm text-slate-600">Identity checks use a consent-based hosted flow. Manage your NIN verification from your profile.</p>
+                <Button variant="outline" className="mt-4" onClick={() => nav("/account/renter/profile")}>Open profile</Button>
+              </div>
             </CardContent>
           </Card>
         </div>
@@ -483,52 +450,6 @@ function Field({
     <div className="space-y-2">
       <Label>{label}</Label>
       <Input value={value} onChange={(event) => onChange(event.target.value)} readOnly={readOnly} className="bg-white" />
-    </div>
-  );
-}
-
-function IdentityBlock({
-  label,
-  value,
-  onChange,
-  verifiedAt,
-  loading,
-  onVerify
-}: {
-  label: "NIN" | "BVN";
-  value: string;
-  onChange: (value: string) => void;
-  verifiedAt?: string | null;
-  loading: boolean;
-  onVerify: () => void;
-}) {
-  return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-4">
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <p className="font-semibold text-slate-950">{label} verification</p>
-          <p className="text-sm text-slate-600">
-            {verifiedAt ? `Verified on ${formatDate(verifiedAt)}` : `Enter your ${label} and validate it through RentSure.`}
-          </p>
-        </div>
-        {verifiedAt ? (
-          <Badge className="border-emerald-200 bg-emerald-50 text-emerald-700">
-            <ShieldCheck className="mr-1 h-3.5 w-3.5" />
-            Verified
-          </Badge>
-        ) : (
-          <Badge variant="outline">
-            <FileBadge2 className="mr-1 h-3.5 w-3.5" />
-            Pending
-          </Badge>
-        )}
-      </div>
-      <div className="mt-4 flex flex-col gap-3 sm:flex-row">
-        <Input value={value} onChange={(event) => onChange(event.target.value)} placeholder={`Enter ${label}`} className="bg-white" />
-        <Button onClick={onVerify} disabled={loading} className="bg-[var(--rentsure-blue)] hover:bg-[var(--rentsure-blue-deep)]">
-          {loading ? "Verifying..." : `Validate ${label}`}
-        </Button>
-      </div>
     </div>
   );
 }

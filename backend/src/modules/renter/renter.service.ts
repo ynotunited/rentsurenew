@@ -666,45 +666,8 @@ export async function submitRenterIdentityForReview(input: {
   verificationType: "NIN" | "BVN";
   value: string;
 }) {
-  const account = await getRenterAccount(input.publicAccountId);
-  const cleanValue = input.value.replace(/\D/g, "");
-  if (cleanValue.length !== 11) {
-    throw new AppError(`${input.verificationType} must be 11 digits`, 400, "VALIDATION_ERROR");
-  }
-
-  const submittedAt = new Date();
-  await prisma.$transaction(async (tx) => {
-    await tx.publicAccount.update({
-      where: { id: account.id },
-      data: {
-        ...(input.verificationType === "NIN"
-          ? { nin: cleanValue, ninVerifiedAt: submittedAt }
-          : { bvn: cleanValue, bvnVerifiedAt: submittedAt }),
-        identityVerificationType: input.verificationType,
-        identitySubmittedAt: submittedAt,
-        identityReviewStatus: "APPROVED",
-        identityReviewedAt: submittedAt,
-        identityReviewedByUserId: null,
-        identityReviewComment: null
-      }
-    });
-
-    await replaceRentScoreEventsByCodes({
-      publicAccountId: account.id,
-      tx,
-      codes: ["GOVERNMENT_ID_VERIFIED"],
-      newEvent: {
-        ruleCode: "GOVERNMENT_ID_VERIFIED",
-        occurredAt: submittedAt,
-        sourceNote: `${input.verificationType} updated by renter; automatically applied to rent score`
-      }
-    });
-    if (account.identityReviewStatus !== "APPROVED" || account.identityVerificationType !== input.verificationType || (input.verificationType === "NIN" ? account.nin : account.bvn) !== cleanValue) await notifyUser({ db: tx, recipientAccountId: account.id, event: "VERIFICATION_COMPLETE",
-      eventKey: `identity:${account.id}:${submittedAt.toISOString()}`, title: `${input.verificationType} updated`,
-      message: `Your ${input.verificationType} was saved and your Rent Score recalculated automatically. Open your profile to review it.`,
-      actionUrl: "/account/renter/profile" });
-  });
-  return getRenterDashboard(account.id);
+  void input;
+  throw new AppError("Direct identity submissions are disabled. Use the consent-based hosted NIN verification flow.", 410, "IDENTITY_FLOW_REQUIRED");
 }
 
 export async function confirmRenterPayment(input: {

@@ -21,15 +21,15 @@ export function PublicWorkspaceLayout({ children }: { children?: ReactNode }) {
   }
 
   return (
-    <div className="min-h-screen bg-muted/30">
-      <div className="flex min-h-screen">
-        <aside className={cx("hidden md:block md:w-72 md:border border-slate-300 md:bg-background")}>
+    <div className="h-dvh min-h-0 overflow-hidden bg-[#f4f7fc]">
+      <div className="flex h-full min-h-0">
+        <aside aria-label="Property workspace navigation" className={cx("hidden h-full shrink-0 bg-[#f4f7fc] p-2 md:flex md:w-[88px]")}>
           <PublicWorkspaceSidebar />
         </aside>
 
-        <div className="flex min-w-0 flex-1 flex-col">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <PublicWorkspaceTopbar />
-          <div className="border-b border-slate-200 bg-white px-2.5 py-2.5 md:hidden">
+          <div className="border-b border-[#e2e9f4] bg-white px-2.5 py-2.5 md:hidden">
             <div className="flex items-center justify-between gap-2">
               <div className="flex gap-1.5 overflow-x-auto pb-1">
               {[
@@ -71,11 +71,9 @@ export function PublicWorkspaceLayout({ children }: { children?: ReactNode }) {
               </div>
             </div>
           </div>
-          <main className="relative flex-1 overflow-y-auto p-3 md:p-6">
-            <div className="mx-auto max-w-7xl">
-              <div className="rounded-xl bg-background p-3 shadow-sm md:p-6">
-                {children || <Outlet />}
-              </div>
+          <main className="relative min-h-0 flex-1 overflow-y-auto px-3 py-4 sm:px-5 md:px-7 md:py-7">
+            <div className="mx-auto max-w-[1440px]">
+              {children || <Outlet />}
             </div>
           </main>
         </div>

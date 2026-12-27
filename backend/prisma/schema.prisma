@@ -59,6 +59,16 @@ enum IdentityReviewStatus {
   FAILED
 }
 
+enum IdentityVerificationAttemptStatus {
+  STARTED
+  PENDING
+  VERIFIED
+  FAILED
+  ABANDONED
+  MANUAL_REVIEW
+  SANDBOX_COMPLETED
+}
+
 enum PropertyMemberRole {
   LANDLORD
   AGENT
@@ -162,6 +172,7 @@ enum PublicNotificationType {
 enum RentScorePaymentProvider {
   PAYSTACK
   FLUTTERWAVE
+  MONNIFY
   MANUAL_TRANSFER
 }
 
@@ -231,8 +242,12 @@ model PublicAccount {
   organizationName   String?
   registrationNumber String?
   nin                String?
+  ninEncrypted       String?
+  ninLast4           String?
   ninVerifiedAt      DateTime?
   bvn                String?
+  bvnEncrypted       String?
+  bvnLast4           String?
   bvnVerifiedAt      DateTime?
   identityVerificationType String?
   identitySubmittedAt DateTime?
@@ -289,6 +304,7 @@ model PublicAccount {
   rentScoreOverrides RentScoreOverride[]
   passportPhotoDocument PublicAccountDocument? @relation("PublicAccountPassportPhoto", fields: [passportPhotoDocumentId], references: [id], onDelete: SetNull)
   identityReviewedBy User? @relation("PublicAccountIdentityReviewedBy", fields: [identityReviewedByUserId], references: [id], onDelete: SetNull)
+    identityVerificationAttempts IdentityVerificationAttempt[]
   adminNotes         AdminNote[] @relation("AdminNotePublicAccount")
 
   @@index([accountType])
@@ -297,6 +313,27 @@ model PublicAccount {
   @@index([passportPhotoDocumentId])
   @@index([identityReviewStatus])
   @@index([identityReviewedByUserId])
+}
+
+model IdentityVerificationAttempt {
+  id                  String                              @id @default(uuid())
+  publicAccountId     String
+  provider            String                              @default("DOJAH")
+  providerMode        String
+  providerReferenceId String?                             @unique
+  providerUcode       String?
+  status              IdentityVerificationAttemptStatus  @default(STARTED)
+  consentedAt         DateTime
+  consentVersion      String
+  failureCode         String?
+  createdAt           DateTime                            @default(now())
+  updatedAt           DateTime                            @updatedAt
+  completedAt         DateTime?
+
+  publicAccount PublicAccount @relation(fields: [publicAccountId], references: [id], onDelete: Cascade)
+
+  @@index([publicAccountId, createdAt])
+  @@index([publicAccountId, status])
 }
 
 model AdminNote {
@@ -854,6 +891,14 @@ model NotificationEmail {
   createdAt DateTime @default(now())
   notification PublicAccountNotification? @relation(fields: [notificationId], references: [id], onDelete: Cascade)
   @@index([deliveredAt, availableAt, lockedUntil])
+}
+
+model NewsletterSubscriber {
+  id        String   @id @default(uuid())
+  email     String   @unique
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
 }
 
 model Conversation {

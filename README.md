@@ -2,6 +2,8 @@
 
 A comprehensive rental platform with backend API and frontend web application.
 
+For the invited online reviewer environment, see [DEPLOYMENT_PREVIEW.md](./DEPLOYMENT_PREVIEW.md).
+
 ## Project Structure
 
 ```

@@ -185,7 +185,7 @@ export type PendingRentScoreReportApprovalItem = {
   reportType: "LANDLORD_REQUEST" | "RENTER_SELF_SERVICE";
   amountNgn: number;
   currency: string;
-  provider: "PAYSTACK" | "FLUTTERWAVE" | "MANUAL_TRANSFER";
+  provider: "PAYSTACK" | "FLUTTERWAVE" | "MONNIFY" | "MANUAL_TRANSFER";
   reference: string;
   createdAt: string;
   requestedBy: {
@@ -475,6 +475,22 @@ export function listAdminLandlordAgentActivities() {
 
 export function listPendingIdentityReviews() {
   return apiFetch<{ items: PendingIdentityReviewItem[] }>("/api/admin/identity-reviews");
+}
+
+export type AdminIdentityVerificationAttempt = {
+  id: string;
+  providerMode: "sandbox" | "production";
+  status: "STARTED" | "PENDING" | "VERIFIED" | "FAILED" | "ABANDONED" | "MANUAL_REVIEW" | "SANDBOX_COMPLETED";
+  consentedAt: string;
+  createdAt: string;
+  completedAt: string | null;
+  failureCode: string | null;
+  renterName: string;
+  renterEmail: string;
+};
+
+export function listAdminIdentityVerifications() {
+  return apiFetch<{ items: AdminIdentityVerificationAttempt[] }>("/api/admin/identity-verifications");
 }
 
 export function reviewIdentitySubmission(

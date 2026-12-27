@@ -10,7 +10,6 @@ import {
   respondToLinkedProperty as respondToLinkedPropertyApi,
   saveRenterPassportPhoto,
   shareRenterScoreReport,
-  submitRenterIdentityForReview,
   updateRenterProfile,
   type RenterDashboardResponse
 } from "@/lib/renter-api";
@@ -39,10 +38,6 @@ type RenterWorkspaceContextValue = {
     employmentType?: "EMPLOYED" | "SELF_EMPLOYED" | null;
     employmentYears?: number | null;
     notes?: string | null;
-  }) => Promise<boolean>;
-  verifyIdentityValue: (input: {
-    verificationType: "NIN" | "BVN";
-    value: string;
   }) => Promise<boolean>;
   confirmSchedulePayment: (input: {
     paymentScheduleId: string;
@@ -176,18 +171,6 @@ export function RenterWorkspaceProvider({ children }: { children: ReactNode }) {
       return true;
     } catch (error: unknown) {
       toast.error(getErrorMessage(error, "Failed to update profile"));
-      return false;
-    }
-  }
-
-  async function verifyIdentityValue(input: { verificationType: "NIN" | "BVN"; value: string }) {
-    try {
-      const response = await submitRenterIdentityForReview(input);
-      setData(response);
-      toast.success(`${input.verificationType} updated and rent score recalculated`);
-      return true;
-    } catch (error: unknown) {
-      toast.error(getErrorMessage(error, `Failed to submit ${input.verificationType}`));
       return false;
     }
   }
@@ -350,7 +333,6 @@ export function RenterWorkspaceProvider({ children }: { children: ReactNode }) {
         rentScoreWidth,
         refresh,
         saveProfile,
-        verifyIdentityValue,
         confirmSchedulePayment,
         initiateSchedulePaymentConfirmation,
         initiateDirectPayment,

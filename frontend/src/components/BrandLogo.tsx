@@ -4,6 +4,7 @@ type BrandLogoProps = {
   className?: string;
   showTagline?: boolean;
   size?: "sm" | "md" | "lg";
+  markOnly?: boolean;
 };
 
 const sizes = {
@@ -27,7 +28,7 @@ const sizes = {
   }
 } as const;
 
-export function BrandLogo({ className, showTagline = false, size = "md" }: BrandLogoProps) {
+export function BrandLogo({ className, showTagline = false, size = "md", markOnly = false }: BrandLogoProps) {
   const config = sizes[size];
 
   return (
@@ -38,7 +39,7 @@ export function BrandLogo({ className, showTagline = false, size = "md" }: Brand
         <span className="rounded-[inherit] bg-slate-300" />
       </div>
 
-      <div className="leading-none">
+      {markOnly ? null : <div className="leading-none">
         <div className={cn("font-black tracking-[-0.08em] text-slate-950", config.wordmark)}>
           <span className="text-[var(--rentsure-blue)]">Rent</span>
           <span>Sure</span>
@@ -48,7 +49,7 @@ export function BrandLogo({ className, showTagline = false, size = "md" }: Brand
             landlord and tenant relationship
           </div>
         ) : null}
-      </div>
+      </div>}
     </div>
   );
 }

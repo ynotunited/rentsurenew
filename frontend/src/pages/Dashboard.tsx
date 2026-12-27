@@ -109,84 +109,67 @@ export default function Dashboard() {
 
   if (isAdmin && adminMetrics) {
     return (
-      <div className="space-y-6">
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+      <div className="mx-auto max-w-[1440px] space-y-5 md:space-y-6">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <h1 className="text-3xl font-bold tracking-tight text-slate-950">Dashboard</h1>
+            <p className="text-sm font-medium text-[var(--rentsure-blue)]">RentSure operations</p>
+            <h1 className="mt-1 text-2xl font-semibold tracking-[-0.035em] text-[#14213d] sm:text-[30px]">Welcome back, {userName.split(" ")[0]}</h1>
+            <p className="mt-1.5 text-sm text-[#64718b]">A live view of renter profiles and score review activity.</p>
           </div>
-          <div className="flex flex-wrap gap-3">
-            <Button asChild className="bg-[var(--rentsure-blue)] hover:bg-[var(--rentsure-blue-deep)]">
+          <div className="flex flex-wrap gap-2">
+            <Button asChild className="h-10 rounded-xl bg-[var(--rentsure-blue)] px-4 text-white hover:bg-[var(--rentsure-blue-deep)]">
               <Link to="/app/renters">
-                Renter scores
-                <Users className="ml-2 h-4 w-4" />
+                <Users className="mr-2 h-4 w-4" />Review renter scores
               </Link>
             </Button>
-            <Button asChild variant="outline">
+            <Button asChild variant="outline" className="h-10 rounded-xl border-[#dce5f3] bg-white text-[#263754]">
               <Link to="/app/rent-score-setup">
-                Score setup
-                <ClipboardCheck className="ml-2 h-4 w-4" />
+                <ClipboardCheck className="mr-2 h-4 w-4" />Score settings
               </Link>
             </Button>
           </div>
         </div>
 
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
           <MetricCard label="Renter profiles" value={String(adminMetrics.totalProfiles)} icon={Users} tone="blue" />
           <MetricCard label="Active profiles" value={String(adminMetrics.activeProfiles)} icon={ShieldCheck} tone="emerald" />
           <MetricCard label="Rent score requests" value={String(adminMetrics.scoreRequestCount)} icon={ClipboardCheck} tone="amber" />
           <MetricCard label="Excellent band" value={String(adminMetrics.strongProfiles)} icon={Sparkles} tone="slate" />
         </div>
 
-        <div className="grid gap-6 xl:grid-cols-[1.5fr_1fr]">
-          <Card className="border-slate-200 shadow-sm">
-            <CardHeader className="flex flex-row items-center justify-between">
-              <CardTitle className="text-lg">Latest renter profiles</CardTitle>
-              <Badge className="border border-[var(--rentsure-blue-soft)] bg-[var(--rentsure-blue-soft)] text-[var(--rentsure-blue)]">
-                Live queue
-              </Badge>
+        <div className="grid gap-4 xl:grid-cols-[1.2fr_.8fr]">
+          <Card className="overflow-hidden rounded-[22px] border-[#e0e7f2] bg-white shadow-[0_10px_30px_-26px_rgba(20,33,61,.3)]">
+            <CardHeader className="flex flex-row items-center justify-between border-b border-[#edf1f7] px-4 py-4 sm:px-5">
+              <div><CardTitle className="text-base text-[#14213d]">Latest renter profiles</CardTitle><p className="mt-1 text-xs text-[#79859a]">Recently added to RentSure</p></div>
+              <Badge className="border-0 bg-[#eef2ff] text-[var(--rentsure-blue)]">Current list</Badge>
             </CardHeader>
-            <CardContent className="space-y-4">
+            <CardContent className="divide-y divide-[#edf1f7] p-0">
               {!adminMetrics.recentProfiles.length ? (
-                <p className="text-sm text-muted-foreground">No renter profiles have been created yet.</p>
+                <p className="p-5 text-sm text-[#79859a]">No renter profiles have been created yet.</p>
               ) : null}
 
               {adminMetrics.recentProfiles.map((item) => (
-                <div key={item.accountId} className="rounded-2xl border border-slate-200 bg-white p-4">
-                  <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-                    <div>
-                      <p className="font-semibold text-slate-950">{renterDisplayName(item)}</p>
-                      <p className="text-sm text-muted-foreground">{item.email}</p>
-                      <p className="text-xs text-muted-foreground">Joined {formatDate(item.createdAt)}</p>
-                    </div>
-                    <div className="flex items-center gap-3">
-                      <Badge variant="outline">{item.status}</Badge>
-                      <div className="text-right">
-                        <p className="text-xl font-semibold tracking-tight text-slate-950">
-                          {item.score}
-                          <span className="ml-1 text-sm font-medium text-muted-foreground">/ 900</span>
-                        </p>
-                        <p className="text-xs text-muted-foreground">{rentScoreBandLabel(item.scoreBand)}</p>
-                      </div>
-                    </div>
-                  </div>
-                </div>
+                <Link key={item.accountId} to={`/app/renters`} className="group flex items-center gap-3 px-4 py-3.5 transition hover:bg-[#f8faff] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--rentsure-blue)] sm:px-5">
+                  <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#edf2ff] text-sm font-semibold text-[var(--rentsure-blue)]">{renterDisplayName(item).charAt(0).toUpperCase()}</span>
+                  <span className="min-w-0 flex-1"><span className="block truncate text-sm font-semibold text-[#1a2945] group-hover:text-[var(--rentsure-blue)]">{renterDisplayName(item)}</span><span className="mt-0.5 block truncate text-xs text-[#748199]">{item.email}</span><span className="mt-1 block text-[11px] text-[#929caf]">Joined {formatDate(item.createdAt)}</span></span>
+                  <span className="flex shrink-0 flex-col items-end gap-1.5"><Badge variant="outline" className="border-[#dbe3f1] bg-[#f8faff] text-[10px] font-medium text-[#54627c]">{item.status}</Badge><span className="text-xs font-semibold text-[#233653]">{item.score}<span className="ml-0.5 font-normal text-[#8a95a7]">/900</span></span><span className="text-[10px] text-[#7a879d]">{rentScoreBandLabel(item.scoreBand)}</span></span>
+                  <span aria-hidden="true" className="ml-1 text-lg text-[#a5afbf] transition group-hover:translate-x-0.5 group-hover:text-[var(--rentsure-blue)]">›</span>
+                </Link>
               ))}
             </CardContent>
           </Card>
 
-          <Card className="border-slate-200 shadow-sm">
-            <CardHeader>
-              <CardTitle className="text-lg">Overview</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-4 text-sm text-slate-700">
-              <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
-                <p className="text-[11px] uppercase tracking-[0.16em] text-muted-foreground">Admin tools</p>
-                <p className="mt-2 text-lg font-semibold text-slate-950">Search and review</p>
+          <Card className="overflow-hidden rounded-[22px] border-0 bg-[#111f3f] text-white shadow-[0_18px_36px_-28px_rgba(17,31,63,.75)]">
+            <CardHeader className="pb-3"><CardTitle className="text-base text-white">Review activity</CardTitle><p className="mt-1 text-xs text-blue-100/70">Your operational snapshot</p></CardHeader>
+            <CardContent className="space-y-4">
+              <div className="rounded-2xl border border-white/10 bg-white/[0.06] p-4">
+                <p className="text-xs text-blue-100/70">Profiles in excellent band</p>
+                <div className="mt-2 flex items-end justify-between gap-3"><p className="text-3xl font-semibold tracking-tight">{adminMetrics.strongProfiles}</p><Sparkles className="mb-1 h-5 w-5 text-[#a8bdff]" aria-hidden="true" /></div>
+                <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-white/10"><div className="h-full rounded-full bg-[#8aa7ff]" style={{ width: `${adminMetrics.totalProfiles ? Math.min(100, (adminMetrics.strongProfiles / adminMetrics.totalProfiles) * 100) : 0}%` }} /></div>
+                <p className="mt-2 text-[11px] text-blue-100/65">Based on current renter profiles</p>
               </div>
-              <p><span className="font-medium text-slate-950">Score range:</span> 0 to 900</p>
-              <p><span className="font-medium text-slate-950">Score review:</span> Renter Scores</p>
-              <p><span className="font-medium text-slate-950">Score setup:</span> Rent Score Setup</p>
-              <p><span className="font-medium text-slate-950">Support:</span> Unregistered Requests, Renter Activities, Landlord and Agent Activities</p>
+              <Link to="/app/identity-reviews" className="flex items-center justify-between rounded-xl bg-white px-4 py-3 text-sm font-semibold text-[#182849] transition hover:bg-[#eef2ff]"><span className="flex items-center gap-2"><ShieldCheck className="h-4 w-4 text-[var(--rentsure-blue)]" />Identity reviews</span><span aria-hidden="true">›</span></Link>
+              <Link to="/app/rent-score-setup" className="flex items-center justify-between rounded-xl border border-white/15 px-4 py-3 text-sm font-medium text-white transition hover:bg-white/10"><span className="flex items-center gap-2"><ClipboardCheck className="h-4 w-4" />Score setup</span><span aria-hidden="true">›</span></Link>
             </CardContent>
           </Card>
         </div>

@@ -10,7 +10,8 @@ import {
   Building2,
   SlidersHorizontal,
   UserCircle2,
-  LogOut
+  LogOut,
+  ShieldCheck
 } from "lucide-react";
 
 import { Separator } from "@/components/ui/separator";
@@ -24,7 +25,7 @@ function cx(...classes: Array<string | false | null | undefined>) {
   return classes.filter(Boolean).join(" ");
 }
 
-export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
+export function Sidebar({ onNavigate, compact = false }: { onNavigate?: () => void; compact?: boolean }) {
   const nav = useNavigate();
   const location = useLocation();
   const role = getStoredUserRole();
@@ -42,7 +43,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
     { label: "Payments", icon: CreditCard, items: [{ label: "Payment Activity", to: "/app/renter-activities" }] },
     { label: "Messages", icon: Mail, items: [{ label: "Conversations", to: "/app/messages" }] },
     { label: "Notifications", icon: Bell, items: [{ label: "Notification History", to: "/app/notifications" }, { label: "Renter Notifications", to: "/app/renter-activities" }, { label: "Landlord & Agent Notifications", to: "/app/landlord-agent-activities" }] },
-    { label: "Support", icon: ClipboardCheck, items: [{ label: "Renter Activities", to: "/app/renter-activities" }] },
+    { label: "Support", icon: ClipboardCheck, items: [{ label: "Renter Activities", to: "/app/renter-activities" }, { label: "Newsletter Signups", to: "/app/newsletter" }] },
     { label: "User Management", icon: UserCircle2, items: [{ label: "Users & Admins", to: "/app/users" }] },
     { label: "RentScore Settings", icon: SlidersHorizontal, items: [{ label: "Score Rules", to: "/app/rent-score-setup" }] }
   ];
@@ -51,6 +52,34 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
     clearAuthSession();
     toast.success("Logged out");
     nav("/login");
+  }
+
+  if (compact) {
+    const compactItems = showAdminPortal
+      ? [
+          { label: "Dashboard", to: "/app/dashboard", icon: LayoutDashboard },
+          { label: "Customers", to: "/app/customers", icon: Users },
+          { label: "Identity reviews", to: "/app/identity-reviews", icon: ShieldCheck },
+          { label: "Renter scores", to: "/app/renters", icon: ClipboardCheck },
+          { label: "Applications", to: "/app/unregistered-requests", icon: FileStack },
+          { label: "Property activity", to: "/app/landlord-agent-activities", icon: Building2 },
+          { label: "Payments", to: "/app/renter-activities", icon: CreditCard },
+          { label: "Messages", to: "/app/messages", icon: Mail },
+          { label: "Notifications", to: "/app/notifications", icon: Bell },
+          { label: "Newsletter", to: "/app/newsletter", icon: ClipboardCheck },
+          { label: "Users", to: "/app/users", icon: UserCircle2 },
+          { label: "Score rules", to: "/app/rent-score-setup", icon: SlidersHorizontal },
+          ...(canManagePortal(role) ? [{ label: "Profile", to: "/app/profile", icon: UserCircle2 }] : [])
+        ]
+      : agentItems;
+
+    return <div className="flex h-full min-h-0 w-full flex-col items-center rounded-[26px] border border-[#e2e9f4] bg-white px-2 py-3 shadow-[0_10px_30px_-24px_rgba(15,35,75,.35)]">
+      <a href="/app/dashboard" aria-label="RentSure dashboard" className="mb-5 grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-[var(--rentsure-blue-soft)] ring-1 ring-[var(--rentsure-blue-soft)]"><BrandLogo markOnly size="sm" className="scale-[0.66]" /></a>
+      <nav aria-label="Staff workspace" className="flex min-h-0 w-full flex-1 flex-col items-center gap-2 overflow-y-auto overscroll-contain">
+        {compactItems.map(({ label, to, icon: Icon }) => <NavLink key={to} to={to} onClick={onNavigate} title={label} aria-label={label} className={({ isActive }) => `grid h-11 w-11 place-items-center rounded-2xl transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--rentsure-blue)] focus-visible:ring-offset-2 ${isActive ? "bg-[var(--rentsure-blue)] text-white shadow-[0_8px_18px_-10px_rgba(18,0,255,.8)]" : "text-slate-500 hover:bg-[var(--rentsure-blue-soft)] hover:text-[var(--rentsure-blue)]"}`}><Icon className="h-[19px] w-[19px]" strokeWidth={1.8} aria-hidden="true" /></NavLink>)}
+      </nav>
+      <button type="button" onClick={logout} title="Log out" aria-label="Log out" className="mt-3 grid h-11 w-11 shrink-0 place-items-center rounded-2xl text-slate-500 transition hover:bg-rose-50 hover:text-rose-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:ring-offset-2"><LogOut className="h-[19px] w-[19px]" strokeWidth={1.8} aria-hidden="true" /></button>
+    </div>;
   }
 
   return (

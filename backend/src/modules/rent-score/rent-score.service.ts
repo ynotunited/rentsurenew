@@ -1937,8 +1937,8 @@ export async function listPendingIdentityReviews() {
       identityVerificationType: account.identityVerificationType,
       maskedValue:
         account.identityVerificationType === "NIN"
-          ? maskIdentityValue(account.nin)
-          : maskIdentityValue(account.bvn),
+          ? maskIdentityLast4(account.ninLast4) ?? maskIdentityValue(account.nin)
+          : maskIdentityLast4(account.bvnLast4) ?? maskIdentityValue(account.bvn),
       submittedAt: account.identitySubmittedAt,
       createdAt: account.createdAt
     }))
@@ -1947,8 +1947,12 @@ export async function listPendingIdentityReviews() {
 
 function maskIdentityValue(value?: string | null) {
   if (!value) return null;
-  if (value.length <= 4) return value;
+  if (value.length <= 4) return `${"*".repeat(Math.max(1, value.length - 1))}${value.slice(-1)}`;
   return `${"*".repeat(Math.max(0, value.length - 4))}${value.slice(-4)}`;
+}
+
+function maskIdentityLast4(value?: string | null) {
+  return value ? `*******${value.slice(-4)}` : null;
 }
 
 export async function reviewIdentitySubmission(input: {

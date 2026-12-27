@@ -5,6 +5,7 @@ import { AppError } from "../../common/errors/AppError";
 import { writeAuditLog } from "../../common/audit/audit";
 import { requireAuth } from "../../middleware/auth.middleware";
 import { requireRole } from "../../middleware/role.middleware";
+import { listDojahVerificationAttemptsForAdmin } from "../identity-verification/dojah.service";
 import {
   listAdminLandlordAgentActivities,
   listAdminRenterActivities,
@@ -65,6 +66,19 @@ const identityReviewActionSchema = z.object({
   action: z.enum(["APPROVE", "FAIL"]),
   comment: z.string().trim().max(500).optional()
 });
+
+router.get(
+  "/admin/identity-verifications",
+  requireAuth,
+  requireRole("ADMIN"),
+  async (_req, res, next) => {
+    try {
+      res.json(await listDojahVerificationAttemptsForAdmin());
+    } catch (error) {
+      next(error);
+    }
+  }
+);
 
 router.get(
   "/admin/identity-reviews",

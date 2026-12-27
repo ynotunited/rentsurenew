@@ -116,7 +116,7 @@ const rentScoreRequestSchema = z.object({
 });
 
 const rentScorePaymentSessionSchema = z.object({
-  provider: z.enum(["PAYSTACK", "FLUTTERWAVE", "MANUAL_TRANSFER"]),
+  provider: z.enum(["PAYSTACK", "FLUTTERWAVE", "MONNIFY", "MANUAL_TRANSFER"]),
   notes: z.string().trim().max(500).optional(),
   callbackPath: z.string().trim().min(1).max(240).optional()
 });

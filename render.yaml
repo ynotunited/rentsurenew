@@ -1,0 +1,40 @@
+services:
+  - type: web
+    name: rentsure-preview-api
+    runtime: node
+    plan: free
+    buildCommand: npm ci && npm run build --workspace=@rentsure/api
+    startCommand: npm run start --workspace=@rentsure/api
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_ACCESS_SECRET
+        generateValue: true
+      - key: JWT_REFRESH_SECRET
+        generateValue: true
+      - key: APP_WEB_BASE_URL
+        sync: false
+      - key: APP_WEB_ALLOWED_ORIGINS
+        sync: false
+      - key: APP_API_BASE_URL
+        sync: false
+      - key: SENSITIVE_DATA_ENCRYPTION_KEY
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: RESEND_FROM_EMAIL
+        sync: false
+      - key: DOJAH_MODE
+        value: sandbox
+      - key: PAYSTACK_ENABLED
+        value: "false"
+      - key: FLUTTERWAVE_ENABLED
+        value: "false"
+      - key: MONNIFY_ENABLED
+        value: "false"
+      - key: RENT_SCORE_MANUAL_TRANSFER_ENABLED
+        value: "false"

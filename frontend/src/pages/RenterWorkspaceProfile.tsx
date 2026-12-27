@@ -15,11 +15,12 @@ import { formatDate } from "@/lib/renter-workspace-presenters";
 import { getRenterOnboarding } from "@/lib/onboarding";
 import { isValidNigeriaPhone, nigeriaPhoneMessage } from "@/lib/phone";
 import { preparePassportPhotoUpload, uploadPublicAccountDocument } from "@/lib/upload";
+import { getRenterNinVerificationStatus, startRenterNinVerification, type RenterIdentityVerificationAttempt } from "@/lib/renter-api";
 import { toast } from "sonner";
 import { useSearchParams } from "react-router-dom";
 
 export default function RenterWorkspaceProfile() {
-  const { data, saveProfile, verifyIdentityValue, savePassportPhoto } = useRenterWorkspace();
+  const { data, saveProfile, savePassportPhoto } = useRenterWorkspace();
   const [searchParams] = useSearchParams();
   const [profileDraft, setProfileDraft] = useState({
     organizationName: "",
@@ -35,21 +36,17 @@ export default function RenterWorkspaceProfile() {
     employmentYears: "",
     notes: ""
   });
-  const [nin, setNin] = useState("");
-  const [bvn, setBvn] = useState("");
-  const [selectedIdentityType, setSelectedIdentityType] = useState<"NIN" | "BVN">("NIN");
   const [profileSaving, setProfileSaving] = useState(false);
-  const [identitySaving, setIdentitySaving] = useState<"NIN" | "BVN" | null>(null);
+  const [identitySaving, setIdentitySaving] = useState(false);
+  const [identityConsent, setIdentityConsent] = useState(false);
+  const [identityAttempt, setIdentityAttempt] = useState<RenterIdentityVerificationAttempt | null>(null);
+  const [identityStatusLoading, setIdentityStatusLoading] = useState(false);
   const [photoUploading, setPhotoUploading] = useState(false);
   const [profileDirty, setProfileDirty] = useState(false);
 
   useEffect(() => {
     if (!data) return;
-    if (profileDirty) {
-      setNin(data.profile.identityVerificationType === "NIN" && data.profile.identityReviewStatus !== "APPROVED" ? data.profile.nin || "" : "");
-      setBvn(data.profile.identityVerificationType === "BVN" && data.profile.identityReviewStatus !== "APPROVED" ? data.profile.bvn || "" : "");
-      return;
-    }
+    if (profileDirty) return;
     setProfileDraft({
       organizationName: data.profile.organizationName || "",
       registrationNumber: data.profile.registrationNumber || "",
@@ -64,17 +61,16 @@ export default function RenterWorkspaceProfile() {
       employmentYears: data.profile.employmentYears == null ? "" : String(Math.min(5, data.profile.employmentYears)),
       notes: data.profile.notes || ""
     });
-    setNin(data.profile.identityVerificationType === "NIN" && data.profile.identityReviewStatus !== "APPROVED" ? data.profile.nin || "" : "");
-    setBvn(data.profile.identityVerificationType === "BVN" && data.profile.identityReviewStatus !== "APPROVED" ? data.profile.bvn || "" : "");
-    setSelectedIdentityType((data.profile.identityVerificationType as "NIN" | "BVN" | null) || "NIN");
   }, [data, profileDirty]);
+
+  useEffect(() => {
+    void refreshIdentityStatus();
+  }, []);
 
   if (!data) return null;
   const profile = data.profile;
   const organizationName = profile.organizationName;
   const phoneError = profileDraft.phone.trim() && !isValidNigeriaPhone(profileDraft.phone) ? nigeriaPhoneMessage() : "";
-  const approvedIdentityType = profile.identityReviewStatus === "APPROVED" ? profile.identityVerificationType ?? null : null;
-  const activeIdentityType = (approvedIdentityType ?? selectedIdentityType) as "NIN" | "BVN";
   const onboarding = useMemo(() => getRenterOnboarding(profile), [profile]);
   const showOnboarding = searchParams.get("onboarding") === "1" || !onboarding.isComplete;
 
@@ -104,13 +100,36 @@ export default function RenterWorkspaceProfile() {
     setProfileSaving(false);
   }
 
-  async function submitIdentity(verificationType: "NIN" | "BVN") {
-    setIdentitySaving(verificationType);
-    await verifyIdentityValue({
-      verificationType,
-      value: verificationType === "NIN" ? nin : bvn
-    });
-    setIdentitySaving(null);
+  async function refreshIdentityStatus() {
+    try {
+      setIdentityStatusLoading(true);
+      const response = await getRenterNinVerificationStatus();
+      setIdentityAttempt(response.attempt);
+    } catch (error: unknown) {
+      toast.error(getErrorMessage(error, "Could not refresh identity verification status"));
+    } finally {
+      setIdentityStatusLoading(false);
+    }
+  }
+
+  async function startIdentityVerification() {
+    if (!identityConsent) {
+      toast.error("Please provide consent before continuing");
+      return;
+    }
+    try {
+      setIdentitySaving(true);
+      const response = await startRenterNinVerification();
+      window.location.assign(response.hostedUrl);
+    } catch (error: unknown) {
+      toast.error(getErrorMessage(error, "Could not start identity verification"));
+    } finally {
+      setIdentitySaving(false);
+    }
+  }
+
+  function openIdentitySession() {
+    if (identityAttempt?.hostedUrl) window.location.assign(identityAttempt.hostedUrl);
   }
 
   async function handlePassportPhotoUpload(file: File) {
@@ -339,34 +358,52 @@ export default function RenterWorkspaceProfile() {
               <CardTitle className="text-lg">Identity validation</CardTitle>
             </CardHeader>
             <CardContent className="space-y-5">
-              {!approvedIdentityType ? (
-                <div className="grid gap-2 sm:grid-cols-2">
-                  {(["NIN", "BVN"] as const).map((item) => (
-                    <button
-                      key={item}
-                      type="button"
-                      onClick={() => setSelectedIdentityType(item)}
-                      className={`rounded-2xl border px-4 py-3 text-left text-sm transition ${
-                        activeIdentityType === item
-                          ? "border-[var(--rentsure-blue)] bg-[var(--rentsure-blue-soft)] text-[var(--rentsure-blue)]"
-                          : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"
-                      }`}
-                    >
-                      <div className="font-semibold">{item}</div>
-                      <div className="mt-1 text-xs text-current/80">Update your rent score automatically.</div>
-                    </button>
-                  ))}
+              <div className="rounded-2xl border border-slate-200 bg-white p-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <p className="font-semibold text-slate-950">NIN verification</p>
+                    <p className="mt-1 text-sm text-slate-600">Continue on Dojah’s hosted page. RentSure does not ask you to type your NIN into this form.</p>
+                  </div>
+                  {profile.identityReviewStatus === "APPROVED" ? (
+                    <Badge className="border-emerald-200 bg-emerald-50 text-emerald-700">Verified</Badge>
+                  ) : identityAttempt?.status === "SANDBOX_COMPLETED" ? (
+                    <Badge className="border-amber-200 bg-amber-50 text-amber-800">Sandbox test only</Badge>
+                  ) : identityAttempt?.status === "PENDING" ? (
+                    <Badge variant="outline">In progress</Badge>
+                  ) : <Badge variant="outline">Not verified</Badge>}
                 </div>
-              ) : null}
-              <IdentityBlock
-                label={activeIdentityType}
-                value={activeIdentityType === "NIN" ? nin : bvn}
-                onChange={activeIdentityType === "NIN" ? setNin : setBvn}
-                reviewStatus={profile.identityVerificationType === activeIdentityType ? profile.identityReviewStatus || "NOT_SUBMITTED" : "NOT_SUBMITTED"}
-                reviewComment={profile.identityReviewComment}
-                loading={identitySaving === activeIdentityType}
-                onSubmit={() => void submitIdentity(activeIdentityType)}
-              />
+                {identityAttempt?.status === "SANDBOX_COMPLETED" ? (
+                  <p className="mt-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">This was a mock sandbox result. It does not verify your identity or affect your Rent Score.</p>
+                ) : null}
+                {identityAttempt?.status === "FAILED" || identityAttempt?.status === "ABANDONED" ? (
+                  <p className="mt-3 text-sm text-slate-600">The previous session did not finish. You can start another one.</p>
+                ) : null}
+                {identityAttempt?.status === "PENDING" ? (
+                  <div className="mt-4 flex flex-wrap gap-2">
+                    <Button variant="outline" onClick={openIdentitySession}>Continue verification</Button>
+                    <Button variant="outline" onClick={() => void refreshIdentityStatus()} disabled={identityStatusLoading}>
+                      {identityStatusLoading ? "Checking..." : "Check status"}
+                    </Button>
+                  </div>
+                ) : null}
+                {identityAttempt?.status !== "PENDING" && profile.identityReviewStatus !== "APPROVED" ? (
+                  <div className="mt-4 space-y-3">
+                    <label htmlFor="nin-verification-consent" className="flex cursor-pointer items-start gap-3 text-sm text-slate-700">
+                      <input
+                        id="nin-verification-consent"
+                        type="checkbox"
+                        checked={identityConsent}
+                        onChange={(event) => setIdentityConsent(event.target.checked)}
+                        className="mt-1 h-4 w-4 rounded border-slate-300 accent-[var(--rentsure-blue)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rentsure-blue)]"
+                      />
+                      <span>I consent to RentSure starting a Dojah sandbox session. This is an integration test only: use Dojah test data and do not enter or upload a real NIN, identity document, or selfie. RentSure will not receive the information entered on Dojah’s hosted page.</span>
+                    </label>
+                    <Button onClick={() => void startIdentityVerification()} disabled={!identityConsent || identitySaving} className="bg-[var(--rentsure-blue)] hover:bg-[var(--rentsure-blue-deep)]">
+                      {identitySaving ? "Starting..." : "Start NIN sandbox check"}
+                    </Button>
+                  </div>
+                ) : null}
+              </div>
             </CardContent>
           </Card>
 
@@ -447,63 +484,6 @@ function SelectField({
           ))}
         </SelectContent>
       </Select>
-    </div>
-  );
-}
-
-function IdentityBlock({
-  label,
-  value,
-  onChange,
-  reviewStatus,
-  reviewComment,
-  loading,
-  onSubmit
-}: {
-  label: "NIN" | "BVN";
-  value: string;
-  onChange: (value: string) => void;
-  reviewStatus: "NOT_SUBMITTED" | "PENDING" | "APPROVED" | "FAILED";
-  reviewComment?: string | null;
-  loading: boolean;
-  onSubmit: () => void;
-}) {
-  const isApproved = reviewStatus === "APPROVED";
-  const needsUpdate = reviewStatus === "PENDING" || reviewStatus === "FAILED";
-
-  return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-4">
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <p className="font-semibold text-slate-950">{label} validation</p>
-          <p className="text-sm text-slate-600">
-            Save your 11-digit {label} to update your rent score automatically.
-          </p>
-        </div>
-        {isApproved ? (
-          <Badge className="border-emerald-200 bg-emerald-50 text-emerald-700">Verified</Badge>
-        ) : needsUpdate ? (
-          <Badge className="border-rose-200 bg-rose-50 text-rose-700">Update needed</Badge>
-        ) : (
-          <Badge variant="outline">Not submitted</Badge>
-        )}
-      </div>
-      {isApproved ? (
-        <div className="mt-4 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
-          Your {label} has been saved and your rent score updated. You can replace it below.
-        </div>
-      ) : null}
-      {reviewStatus === "FAILED" && reviewComment ? (
-        <div className="mt-4 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
-          {reviewComment}
-        </div>
-      ) : null}
-      <div className="mt-4 grid gap-3 sm:grid-cols-[1fr_auto]">
-        <Input value={value} onChange={(event) => onChange(event.target.value)} placeholder={`Enter ${label}`} className="bg-white" />
-        <Button variant="outline" onClick={onSubmit} disabled={loading}>
-          {loading ? "Saving..." : `Save ${label}`}
-        </Button>
-      </div>
     </div>
   );
 }

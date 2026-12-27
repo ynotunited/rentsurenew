@@ -9,7 +9,7 @@ export type ScoreRequestStatus = "REQUESTED" | "FORWARDED" | "REVIEWED";
 export type PaymentScheduleType = "RENT" | "UTILITY" | "ESTATE_DUE";
 export type PaymentScheduleStatus = "PENDING" | "PAID" | "OVERDUE";
 export type PaymentConfirmationOutcome = "FULL" | "PARTIAL";
-export type RentScorePaymentProvider = "PAYSTACK" | "FLUTTERWAVE" | "MANUAL_TRANSFER";
+export type RentScorePaymentProvider = "PAYSTACK" | "FLUTTERWAVE" | "MONNIFY" | "MANUAL_TRANSFER";
 export type RentScorePaymentStatus = "PENDING" | "PENDING_ACTION" | "AWAITING_MANUAL_CONFIRMATION" | "SUCCEEDED" | "FAILED" | "CANCELLED";
 
 export type WorkspaceProperty = {

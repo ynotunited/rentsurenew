@@ -78,7 +78,7 @@ export type RenterDashboardResponse = {
   reportAccess: {
     canShareOrDownload: boolean;
   };
-  availableRentScorePaymentProviders: Array<"PAYSTACK" | "FLUTTERWAVE" | "MANUAL_TRANSFER">;
+  availableRentScorePaymentProviders: Array<"PAYSTACK" | "FLUTTERWAVE" | "MONNIFY" | "MANUAL_TRANSFER">;
   notifications: Array<{
     id: string;
     notificationType: "PROPERTY_LINKED" | "PROPERTY_LINK_RESPONSE" | "PAYMENT_UPDATE" | "IDENTITY_REVIEW";
@@ -103,7 +103,7 @@ export type RenterDashboardResponse = {
   }>;
   rentScorePurchases: Array<{
     id: string;
-    provider: "PAYSTACK" | "FLUTTERWAVE" | "MANUAL_TRANSFER";
+    provider: "PAYSTACK" | "FLUTTERWAVE" | "MONNIFY" | "MANUAL_TRANSFER";
     status: "PENDING" | "PENDING_ACTION" | "AWAITING_MANUAL_CONFIRMATION" | "SUCCEEDED" | "FAILED" | "CANCELLED";
     amountNgn: number;
     currency: string;
@@ -247,14 +247,24 @@ export function saveRenterPassportPhoto(input: {
   });
 }
 
-export function submitRenterIdentityForReview(input: {
-  verificationType: "NIN" | "BVN";
-  value: string;
-}) {
-  return apiFetch<RenterDashboardResponse>("/api/renter/identity", {
+export type RenterIdentityVerificationAttempt = {
+  id: string;
+  providerMode: "sandbox";
+  status: "STARTED" | "PENDING" | "VERIFIED" | "FAILED" | "ABANDONED" | "MANUAL_REVIEW" | "SANDBOX_COMPLETED";
+  createdAt: string;
+  completedAt?: string | null;
+  hostedUrl?: string | null;
+};
+
+export function startRenterNinVerification() {
+  return apiFetch<{ attemptId: string; status: "PENDING"; hostedUrl: string }>("/api/renter/identity/verification", {
     method: "POST",
-    body: JSON.stringify(input)
+    body: JSON.stringify({ consent: true })
   });
+}
+
+export function getRenterNinVerificationStatus() {
+  return apiFetch<{ attempt: RenterIdentityVerificationAttempt | null }>("/api/renter/identity/verification");
 }
 
 export function confirmRenterPayment(
@@ -348,12 +358,12 @@ export function requestLandlordReference(linkedCaseId: string, note?: string) {
 }
 
 export function createRenterRentScorePaymentSession(input: {
-  provider: "PAYSTACK" | "FLUTTERWAVE" | "MANUAL_TRANSFER";
+  provider: "PAYSTACK" | "FLUTTERWAVE" | "MONNIFY" | "MANUAL_TRANSFER";
   callbackPath?: string;
 }) {
   return apiFetch<{
     paymentId: string;
-    provider: "PAYSTACK" | "FLUTTERWAVE" | "MANUAL_TRANSFER";
+    provider: "PAYSTACK" | "FLUTTERWAVE" | "MONNIFY" | "MANUAL_TRANSFER";
     status: "PENDING" | "PENDING_ACTION" | "AWAITING_MANUAL_CONFIRMATION" | "SUCCEEDED" | "FAILED" | "CANCELLED";
     amountNgn: number;
     currency: string;

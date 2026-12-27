@@ -4,6 +4,7 @@ import cors from "cors";
 import helmet from "helmet";
 import morgan from "morgan";
 import path from "path";
+import type { Request } from "express";
 
 import { requestContextMiddleware } from "./middleware/request-context.middleware";
 import { errorMiddleware } from "./middleware/error.middleware";
@@ -17,7 +18,10 @@ import { storageRoutes } from "./modules/storage/storage.routes";
 import { mailPreviewRoutes } from "./modules/mail-preview/mail-preview.routes";
 import { userManagementRoutes } from "./modules/user-management/user-management.routes";
 import { notificationsRoutes } from "./modules/notifications/notifications.routes";
+import { newsletterRoutes } from "./modules/newsletter/newsletter.routes";
 import { env } from "./config/env";
+import { dojahWebhookRoutes } from "./modules/identity-verification/dojah-webhook.routes";
+import { paymentWebhookRoutes } from "./modules/score-payments/payment-webhook.routes";
 
 function allowedCorsOrigins() {
   const values = new Set<string>();
@@ -25,6 +29,7 @@ function allowedCorsOrigins() {
   if (env.APP_WEB_BASE_URL?.trim()) {
     values.add(env.APP_WEB_BASE_URL.replace(/\/+$/, ""));
   }
+  for (const origin of env.APP_WEB_ALLOWED_ORIGINS) values.add(origin);
 
   if (process.env.NODE_ENV !== "production") {
     values.add("http://localhost:5173");
@@ -47,14 +52,23 @@ export function createApp() {
   app.use(
     cors({
       origin(origin, callback) {
-        if (!origin || allowedOrigins.has(origin)) {
+        const isLocalDevelopmentOrigin =
+          process.env.NODE_ENV !== "production" &&
+          /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(origin ?? "");
+
+        if (!origin || allowedOrigins.has(origin) || isLocalDevelopmentOrigin) {
           return callback(null, true);
         }
         return callback(new Error("Origin not allowed by CORS"));
       }
     })
   );
-  app.use(express.json({ limit: "10mb" }));
+  app.use(express.json({
+    limit: "10mb",
+    verify(req, _res, buffer) {
+      (req as Request & { rawBody?: Buffer }).rawBody = Buffer.from(buffer);
+    }
+  }));
   app.use(express.urlencoded({ extended: true, limit: "10mb" }));
   app.use(morgan("dev"));
   app.use("/uploads", express.static(path.resolve(process.cwd(), "uploads")));
@@ -67,7 +81,10 @@ export function createApp() {
   app.use("/api", storageRoutes);
   app.use("/api", userManagementRoutes);
   app.use("/api", notificationsRoutes);
+  app.use("/api", newsletterRoutes);
   app.use("/api", messagingRoutes);
+  app.use("/api", dojahWebhookRoutes);
+  app.use("/api", paymentWebhookRoutes);
   if (process.env.NODE_ENV !== "production") {
     app.use("/api", mailPreviewRoutes);
   }

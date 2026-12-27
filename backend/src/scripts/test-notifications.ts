@@ -65,9 +65,9 @@ async function main() {
     for (const row of rows) { assert.ok(row.emailDelivery, `${row.title} must have a durable email`); assert.ok(row.ctaPath?.startsWith("/")); assert.ok(row.message.length > 20); }
     assert.equal(rows.some(row => row.publicAccountId === outsider.id), false);
   }
-  await expectRecipients(() => submitRenterIdentityForReview({ publicAccountId: renter.id, verificationType: "NIN", value: "12345678901" }), [renter.id]);
-  await expectRecipients(() => submitRenterIdentityForReview({ publicAccountId: renter.id, verificationType: "BVN", value: "10987654321" }), [renter.id]);
-  pass("NIN and BVN update: both channels, no identity numbers disclosed");
+  await assert.rejects(() => submitRenterIdentityForReview({ publicAccountId: renter.id, verificationType: "NIN", value: "12345678901" }), { code: "IDENTITY_FLOW_REQUIRED" });
+  await assert.rejects(() => submitRenterIdentityForReview({ publicAccountId: renter.id, verificationType: "BVN", value: "10987654321" }), { code: "IDENTITY_FLOW_REQUIRED" });
+  pass("Direct NIN/BVN submissions are blocked; no verification notification is sent");
   await expectRecipients(() => updateRenterProfile({ publicAccountId: renter.id, employmentType: "EMPLOYED", employmentYears: 1 }), [renter.id]);
   await expectRecipients(() => updateRenterProfile({ publicAccountId: renter.id, employmentType: "EMPLOYED", employmentYears: 1 }), []);
   pass("Profile-driven score changes notify once; unchanged scores remain quiet");

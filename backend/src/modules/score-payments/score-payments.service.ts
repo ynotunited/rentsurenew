@@ -1,5 +1,6 @@
 import { recordNotifiableActivity, notifyScorePayment } from "../notifications/stakeholder-events.service";
 import type { Prisma, RentScorePaymentProvider, RentScorePaymentStatus } from "@prisma/client";
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { prisma } from "../../prisma/client";
 import { AppError } from "../../common/errors/AppError";
 import { logger } from "../../common/logger/logger";
@@ -8,15 +9,80 @@ import { getWorkspaceQueueItem } from "../workspace/workspace.service";
 
 type DbClient = Prisma.TransactionClient | typeof prisma;
 
+type GatewayVerification = {
+  success: boolean;
+  pending: boolean;
+  paidAt: Date;
+  gatewayReference: string;
+  metadata: Prisma.JsonObject;
+};
+
+function timingSafeStringEqual(received: string | undefined, expected: string) {
+  if (!received) return false;
+  const a = Buffer.from(received);
+  const b = Buffer.from(expected);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+export function validatePaymentWebhookSignature(input: {
+  provider: RentScorePaymentProvider;
+  rawBody: Buffer;
+  headers: Record<string, string | undefined>;
+}) {
+  if (input.provider === "PAYSTACK") {
+    const modern = input.headers["paystack-signature"];
+    if (env.PAYSTACK_WEBHOOK_SECRET && modern) {
+      let timestamp: number | null = null;
+      const candidates: string[] = [];
+      for (const item of modern.split(",")) {
+        const separator = item.indexOf("=");
+        if (separator < 0) continue;
+        const key = item.slice(0, separator).trim();
+        const value = item.slice(separator + 1).trim();
+        if (key === "t" && /^\d+$/.test(value) && timestamp === null) timestamp = Number(value);
+        if (key === "v1") {
+          const colon = value.indexOf(":");
+          const hex = colon < 0 ? value : value.slice(colon + 1);
+          if (/^[a-f\d]{128}$/i.test(hex)) candidates.push(hex);
+        }
+      }
+      if (timestamp !== null && Math.abs(Math.floor(Date.now() / 1000) - timestamp) <= 300 && candidates.length) {
+        const expected = createHmac("sha512", env.PAYSTACK_WEBHOOK_SECRET).update(`${timestamp}.`).update(input.rawBody).digest("hex");
+        if (candidates.some((candidate) => timingSafeStringEqual(candidate, expected))) return true;
+      }
+    }
+    const legacy = input.headers["x-paystack-signature"];
+    if (!legacy || !env.PAYSTACK_SECRET_KEY || !/^[a-f\d]{128}$/i.test(legacy)) return false;
+    const expectedLegacy = createHmac("sha512", env.PAYSTACK_SECRET_KEY).update(input.rawBody).digest("hex");
+    return timingSafeStringEqual(legacy, expectedLegacy);
+  }
+  if (input.provider === "FLUTTERWAVE") {
+    return Boolean(env.FLUTTERWAVE_WEBHOOK_SECRET_HASH) && timingSafeStringEqual(input.headers["verif-hash"], env.FLUTTERWAVE_WEBHOOK_SECRET_HASH);
+  }
+  if (input.provider === "MONNIFY") {
+    if (env.MONNIFY_MODE !== "production" || !env.MONNIFY_SECRET_KEY) return false;
+    const signature = input.headers["monnify-signature"];
+    if (!signature || !/^[a-f\d]{128}$/i.test(signature)) return false;
+    const expectedHmac = createHmac("sha512", env.MONNIFY_SECRET_KEY).update(input.rawBody).digest("hex");
+    const expectedHash = createHash("sha512").update(env.MONNIFY_SECRET_KEY).update(input.rawBody).digest("hex");
+    return timingSafeStringEqual(signature, expectedHmac) || timingSafeStringEqual(signature, expectedHash);
+  }
+  return false;
+}
+
 export function getAvailableRentScorePaymentProviders(): RentScorePaymentProvider[] {
   const providers: RentScorePaymentProvider[] = [];
 
-  if (env.PAYSTACK_SECRET_KEY) {
+  if (env.PAYSTACK_ENABLED && env.PAYSTACK_SECRET_KEY) {
     providers.push("PAYSTACK");
   }
 
-  if (env.FLUTTERWAVE_SECRET_KEY) {
+  if (env.FLUTTERWAVE_ENABLED && env.FLUTTERWAVE_SECRET_KEY) {
     providers.push("FLUTTERWAVE");
+  }
+
+  if (env.MONNIFY_ENABLED && env.MONNIFY_API_KEY && env.MONNIFY_SECRET_KEY && env.MONNIFY_CONTRACT_CODE) {
+    providers.push("MONNIFY");
   }
 
   const hasManualTransferConfig =
@@ -24,7 +90,7 @@ export function getAvailableRentScorePaymentProviders(): RentScorePaymentProvide
     Boolean(env.RENT_SCORE_MANUAL_ACCOUNT_NAME) &&
     Boolean(env.RENT_SCORE_MANUAL_ACCOUNT_NUMBER);
 
-  if (hasManualTransferConfig || process.env.NODE_ENV !== "production") {
+  if (env.RENT_SCORE_MANUAL_TRANSFER_ENABLED && (hasManualTransferConfig || process.env.NODE_ENV !== "production")) {
     providers.push("MANUAL_TRANSFER");
   }
 
@@ -56,7 +122,35 @@ function buildCallbackUrl(path: string, reference: string) {
 }
 
 function makeReference(prefix: string) {
-  return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+  return `${prefix}_${Date.now()}_${randomBytes(16).toString("hex")}`;
+}
+
+function ensureProviderEnabled(provider: RentScorePaymentProvider) {
+  if (!getAvailableRentScorePaymentProviders().includes(provider)) {
+    throw new AppError("This payment method is not currently available", 503, "PAYMENT_PROVIDER_DISABLED");
+  }
+}
+
+async function gatewayFetch(url: string, init: RequestInit) {
+  try {
+    return await fetch(url, { ...init, signal: AbortSignal.timeout(30_000) });
+  } catch {
+    throw new AppError("Payment provider is temporarily unavailable", 503, "PAYMENT_GATEWAY_UNAVAILABLE");
+  }
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
+}
+
+function safeVerificationMetadata(providerStatus: unknown, amount: unknown, currency: unknown) {
+  return {
+    verification: {
+      status: typeof providerStatus === "string" ? providerStatus : null,
+      amount: typeof amount === "number" ? amount : Number(amount) || null,
+      currency: typeof currency === "string" ? currency : null
+    }
+  } as Prisma.JsonObject;
 }
 
 async function readJson(response: Response) {
@@ -134,6 +228,7 @@ async function getRenterBuyer(publicAccountId: string, tx: DbClient = prisma) {
 }
 
 async function ensureScoreRequestCanStart(tx: DbClient, proposedRenterId: string) {
+  await tx.$queryRaw`SELECT "id" FROM "ProposedRenter" WHERE "id" = ${proposedRenterId} FOR UPDATE`;
   const [existingScoreRequest, existingPayment] = await Promise.all([
     tx.scoreRequest.findFirst({
       where: { proposedRenterId },
@@ -158,7 +253,7 @@ async function ensureScoreRequestCanStart(tx: DbClient, proposedRenterId: string
     throw new AppError("A paid rent score request is already waiting to be processed", 400, "VALIDATION_ERROR");
   }
 
-  if (existingPayment?.status === "PENDING_ACTION" || existingPayment?.status === "AWAITING_MANUAL_CONFIRMATION") {
+  if (existingPayment?.status === "PENDING" || existingPayment?.status === "PENDING_ACTION" || existingPayment?.status === "AWAITING_MANUAL_CONFIRMATION") {
     throw new AppError("A rent score payment is already in progress for this renter", 400, "VALIDATION_ERROR");
   }
 }
@@ -255,7 +350,7 @@ async function initializePaystackPayment(input: {
     throw new AppError("Paystack is not configured yet", 503, "FEATURE_NOT_READY");
   }
 
-  const response = await fetch("https://api.paystack.co/transaction/initialize", {
+  const response = await gatewayFetch("https://api.paystack.co/transaction/initialize", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -272,19 +367,22 @@ async function initializePaystackPayment(input: {
   });
 
   const payload = await readJson(response);
-  if (!response.ok || !payload || typeof payload !== "object" || !("data" in payload)) {
-    logger.error({ event: "paystack.initialize_failed", payload, status: response.status }, "Paystack initialize failed");
+  const root = asRecord(payload);
+  const data = asRecord(root?.data);
+  if (!response.ok || root?.status !== true || !data) {
+    logger.error({ event: "paystack.initialize_failed", status: response.status }, "Paystack initialize failed");
     throw new AppError("Unable to start Paystack checkout right now", 502, "PAYMENT_GATEWAY_ERROR");
   }
 
-  const data = (payload as { data?: { authorization_url?: string; reference?: string } }).data;
-  if (!data?.authorization_url || !data.reference) {
+  const authorizationUrl = data.authorization_url;
+  const gatewayReference = data.reference;
+  if (typeof authorizationUrl !== "string" || typeof gatewayReference !== "string" || gatewayReference !== input.reference) {
     throw new AppError("Paystack checkout did not return a payment link", 502, "PAYMENT_GATEWAY_ERROR");
   }
 
   return {
-    checkoutUrl: data.authorization_url,
-    gatewayReference: data.reference
+    checkoutUrl: authorizationUrl,
+    gatewayReference
   };
 }
 
@@ -293,26 +391,32 @@ async function verifyPaystackPayment(reference: string, expectedAmountNgn: numbe
     throw new AppError("Paystack is not configured yet", 503, "FEATURE_NOT_READY");
   }
 
-  const response = await fetch(`https://api.paystack.co/transaction/verify/${encodeURIComponent(reference)}`, {
+  const response = await gatewayFetch(`https://api.paystack.co/transaction/verify/${encodeURIComponent(reference)}`, {
     headers: {
       Authorization: `Bearer ${env.PAYSTACK_SECRET_KEY}`
     }
   });
 
   const payload = await readJson(response);
-  if (!response.ok || !payload || typeof payload !== "object" || !("data" in payload)) {
-    logger.error({ event: "paystack.verify_failed", payload, status: response.status }, "Paystack verify failed");
+  const root = asRecord(payload);
+  const data = asRecord(root?.data);
+  if (!response.ok || root?.status !== true || !data) {
+    logger.error({ event: "paystack.verify_failed", status: response.status }, "Paystack verify failed");
     throw new AppError("Unable to verify Paystack payment right now", 502, "PAYMENT_GATEWAY_ERROR");
   }
 
-  const data = (payload as { data?: { status?: string; reference?: string; amount?: number; paid_at?: string } }).data;
-  const success = data?.status === "success" && data.reference === reference && Number(data.amount || 0) >= expectedAmountNgn * 100;
+  const status = data.status;
+  const providerReference = data.reference;
+  const amount = Number(data.amount || 0);
+  const currency = data.currency;
+  const success = status === "success" && providerReference === reference && currency === "NGN" && amount === expectedAmountNgn * 100;
 
   return {
     success,
-    paidAt: data?.paid_at ? new Date(data.paid_at) : new Date(),
-    gatewayReference: data?.reference || reference,
-    rawPayload: payload
+    pending: status !== "success" && status !== "failed" && status !== "abandoned",
+    paidAt: typeof data.paid_at === "string" ? new Date(data.paid_at) : new Date(),
+    gatewayReference: typeof providerReference === "string" ? providerReference : reference,
+    metadata: safeVerificationMetadata(status, amount, typeof currency === "string" ? currency : null)
   };
 }
 
@@ -328,7 +432,7 @@ async function initializeFlutterwavePayment(input: {
     throw new AppError("Flutterwave is not configured yet", 503, "FEATURE_NOT_READY");
   }
 
-  const response = await fetch("https://api.flutterwave.com/v3/payments", {
+  const response = await gatewayFetch("https://api.flutterwave.com/v3/payments", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -352,18 +456,20 @@ async function initializeFlutterwavePayment(input: {
   });
 
   const payload = await readJson(response);
-  if (!response.ok || !payload || typeof payload !== "object" || !("data" in payload)) {
-    logger.error({ event: "flutterwave.initialize_failed", payload, status: response.status }, "Flutterwave initialize failed");
+  const root = asRecord(payload);
+  const data = asRecord(root?.data);
+  if (!response.ok || root?.status !== "success" || !data) {
+    logger.error({ event: "flutterwave.initialize_failed", status: response.status }, "Flutterwave initialize failed");
     throw new AppError("Unable to start Flutterwave checkout right now", 502, "PAYMENT_GATEWAY_ERROR");
   }
 
-  const data = (payload as { data?: { link?: string } }).data;
-  if (!data?.link) {
+  const link = data.link;
+  if (typeof link !== "string") {
     throw new AppError("Flutterwave checkout did not return a payment link", 502, "PAYMENT_GATEWAY_ERROR");
   }
 
   return {
-    checkoutUrl: data.link,
+    checkoutUrl: link,
     gatewayReference: input.reference
   };
 }
@@ -374,30 +480,131 @@ async function verifyFlutterwavePayment(reference: string, expectedAmountNgn: nu
   }
 
   const search = new URLSearchParams({ tx_ref: reference });
-  const response = await fetch(`https://api.flutterwave.com/v3/transactions/verify_by_reference?${search.toString()}`, {
+  const response = await gatewayFetch(`https://api.flutterwave.com/v3/transactions/verify_by_reference?${search.toString()}`, {
     headers: {
       Authorization: `Bearer ${env.FLUTTERWAVE_SECRET_KEY}`
     }
   });
 
   const payload = await readJson(response);
-  if (!response.ok || !payload || typeof payload !== "object" || !("data" in payload)) {
-    logger.error({ event: "flutterwave.verify_failed", payload, status: response.status }, "Flutterwave verify failed");
+  const root = asRecord(payload);
+  const data = asRecord(root?.data);
+  if (!response.ok || root?.status !== "success" || !data) {
+    logger.error({ event: "flutterwave.verify_failed", status: response.status }, "Flutterwave verify failed");
     throw new AppError("Unable to verify Flutterwave payment right now", 502, "PAYMENT_GATEWAY_ERROR");
   }
 
-  const data = (payload as { data?: { status?: string; tx_ref?: string; amount?: number; currency?: string; created_at?: string } }).data;
+  const status = data.status;
+  const providerReference = data.tx_ref;
+  const amount = Number(data.amount || 0);
+  const currency = data.currency;
   const success =
-    data?.status === "successful" &&
-    data.tx_ref === reference &&
-    (data.currency || "NGN") === "NGN" &&
-    Number(data.amount || 0) >= expectedAmountNgn;
+    status === "successful" &&
+    providerReference === reference &&
+    currency === "NGN" &&
+    amount >= expectedAmountNgn;
 
   return {
     success,
-    paidAt: data?.created_at ? new Date(data.created_at) : new Date(),
-    gatewayReference: data?.tx_ref || reference,
-    rawPayload: payload
+    pending: status !== "successful" && status !== "failed" && status !== "cancelled",
+    paidAt: typeof data.created_at === "string" ? new Date(data.created_at) : new Date(),
+    gatewayReference: typeof providerReference === "string" ? providerReference : reference,
+    metadata: safeVerificationMetadata(status, amount, typeof currency === "string" ? currency : null)
+  };
+}
+
+let monnifyTokenCache: { accessToken: string; expiresAt: number } | null = null;
+
+function monnifyBaseUrl() {
+  return env.MONNIFY_MODE === "production" ? "https://api.monnify.com" : "https://sandbox.monnify.com";
+}
+
+async function monnifyAccessToken() {
+  if (!env.MONNIFY_API_KEY || !env.MONNIFY_SECRET_KEY) {
+    throw new AppError("Monnify is not configured yet", 503, "FEATURE_NOT_READY");
+  }
+  if (monnifyTokenCache && monnifyTokenCache.expiresAt > Date.now()) return monnifyTokenCache.accessToken;
+
+  const credentials = Buffer.from(`${env.MONNIFY_API_KEY}:${env.MONNIFY_SECRET_KEY}`).toString("base64");
+  const response = await gatewayFetch(`${monnifyBaseUrl()}/api/v1/auth/login`, {
+    method: "POST",
+    headers: { Authorization: `Basic ${credentials}` }
+  });
+  const payload = asRecord(await readJson(response));
+  const data = asRecord(payload?.responseBody) ?? asRecord(payload?.data);
+  const accessToken = data?.accessToken;
+  if (!response.ok || payload?.requestSuccessful !== true || typeof accessToken !== "string") {
+    logger.error({ event: "monnify.authenticate_failed", status: response.status }, "Monnify authentication failed");
+    throw new AppError("Unable to authenticate with Monnify right now", 502, "PAYMENT_GATEWAY_ERROR");
+  }
+
+  monnifyTokenCache = { accessToken, expiresAt: Date.now() + 55 * 60_000 };
+  return accessToken;
+}
+
+async function initializeMonnifyPayment(input: {
+  email: string;
+  amountNgn: number;
+  reference: string;
+  callbackUrl: string;
+}) {
+  if (!env.MONNIFY_ENABLED || !env.MONNIFY_CONTRACT_CODE) {
+    throw new AppError("Monnify is not configured yet", 503, "FEATURE_NOT_READY");
+  }
+  const accessToken = await monnifyAccessToken();
+  const response = await gatewayFetch(`${monnifyBaseUrl()}/api/v1/merchant/transactions/init-transaction`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      amount: input.amountNgn,
+      customerEmail: input.email,
+      paymentReference: input.reference,
+      paymentDescription: "RentSure rent score payment",
+      currencyCode: "NGN",
+      contractCode: env.MONNIFY_CONTRACT_CODE,
+      redirectUrl: input.callbackUrl,
+      paymentMethods: ["CARD", "ACCOUNT_TRANSFER", "USSD"]
+    })
+  });
+  const payload = asRecord(await readJson(response));
+  const data = asRecord(payload?.responseBody) ?? asRecord(payload?.data);
+  const checkoutUrl = data?.checkoutUrl;
+  const paymentReference = data?.paymentReference;
+  const transactionReference = data?.transactionReference;
+  if (!response.ok || payload?.requestSuccessful !== true || typeof checkoutUrl !== "string" || paymentReference !== input.reference || typeof transactionReference !== "string") {
+    logger.error({ event: "monnify.initialize_failed", status: response.status }, "Monnify initialize failed");
+    throw new AppError("Unable to start Monnify checkout right now", 502, "PAYMENT_GATEWAY_ERROR");
+  }
+  return { checkoutUrl, gatewayReference: transactionReference };
+}
+
+async function verifyMonnifyPayment(reference: string, expectedAmountNgn: number) {
+  if (!env.MONNIFY_ENABLED) {
+    throw new AppError("Monnify is not configured yet", 503, "FEATURE_NOT_READY");
+  }
+  const accessToken = await monnifyAccessToken();
+  const query = new URLSearchParams({ paymentReference: reference });
+  const response = await gatewayFetch(`${monnifyBaseUrl()}/api/v2/merchant/transactions/query?${query.toString()}`, {
+    headers: { Authorization: `Bearer ${accessToken}` }
+  });
+  const payload = asRecord(await readJson(response));
+  const data = asRecord(payload?.responseBody) ?? asRecord(payload?.data);
+  if (!response.ok || payload?.requestSuccessful !== true || !data) {
+    logger.error({ event: "monnify.verify_failed", status: response.status }, "Monnify verify failed");
+    throw new AppError("Unable to verify Monnify payment right now", 502, "PAYMENT_GATEWAY_ERROR");
+  }
+
+  const status = data.paymentStatus;
+  const paymentReference = data.paymentReference;
+  const amount = Number(data.amountPaid || 0);
+  const currency = data.currencyCode ?? data.currency;
+  const success = status === "PAID" && paymentReference === reference && currency === "NGN" && amount >= expectedAmountNgn;
+  return {
+    success,
+    pending: status !== "PAID" && status !== "FAILED" && status !== "EXPIRED",
+    paidAt: typeof data.paidOn === "string" ? new Date(data.paidOn) : new Date(),
+    gatewayReference: typeof data.transactionReference === "string" ? data.transactionReference : reference,
+    metadata: safeVerificationMetadata(status, amount, typeof currency === "string" ? currency : null)
   };
 }
 
@@ -408,9 +615,9 @@ export async function createRentScorePaymentSession(input: {
   notes?: string;
   callbackPath?: string;
 }) {
+  ensureProviderEnabled(input.provider);
   const callbackPath = normalizePath(input.callbackPath);
-
-  return prisma.$transaction(async (tx) => {
+  const draft = await prisma.$transaction(async (tx) => {
     const [requester, proposedRenter] = await Promise.all([
       getRequester(input.publicAccountId, tx),
       getAccessibleProposedRenter(input.publicAccountId, input.proposedRenterId, tx)
@@ -429,78 +636,108 @@ export async function createRentScorePaymentSession(input: {
         reference,
         callbackUrl,
         notes: input.notes?.trim() || null,
-        status: input.provider === "MANUAL_TRANSFER" ? "AWAITING_MANUAL_CONFIRMATION" : "PENDING_ACTION"
+        status: "PENDING"
       }
     });
-    await notifyScorePayment(payment.id, tx);
+    return {
+      paymentId: payment.id,
+      reference,
+      callbackUrl,
+      requesterEmail: requester.email,
+      requesterPhone: requester.phone,
+      requesterName: publicAccountDisplayName(requester),
+      proposedRenterName: publicAccountDisplayName(proposedRenter),
+      proposedRenterId: proposedRenter.id
+    };
+  });
 
-    if (input.provider === "MANUAL_TRANSFER") {
-      const instructions = getManualTransferInstructions(reference);
+  if (input.provider === "MANUAL_TRANSFER") {
+    const instructions = getManualTransferInstructions(draft.reference);
+    await prisma.$transaction(async (tx) => {
       await tx.rentScorePayment.update({
-        where: { id: payment.id },
+        where: { id: draft.paymentId },
         data: {
-          manualTransferReference: reference,
+          status: "AWAITING_MANUAL_CONFIRMATION",
+          manualTransferReference: draft.reference,
           metadata: instructions as Prisma.JsonObject
         }
       });
-    await notifyScorePayment(payment.id, tx);
+      await notifyScorePayment(draft.paymentId, tx);
+    });
 
-      return {
-        paymentId: payment.id,
-        provider: input.provider,
-        status: "AWAITING_MANUAL_CONFIRMATION" as RentScorePaymentStatus,
-        amountNgn: env.RENT_SCORE_REQUEST_AMOUNT_NGN,
-        currency: "NGN",
-        reference,
-        checkoutUrl: null,
-        manualTransfer: instructions
-      };
-    }
+    return {
+      paymentId: draft.paymentId,
+      provider: input.provider,
+      status: "AWAITING_MANUAL_CONFIRMATION" as RentScorePaymentStatus,
+      amountNgn: env.RENT_SCORE_REQUEST_AMOUNT_NGN,
+      currency: "NGN",
+      reference: draft.reference,
+      checkoutUrl: null,
+      manualTransfer: instructions
+    };
+  }
 
-    const fullName = proposedRenter.organizationName || [proposedRenter.firstName, proposedRenter.lastName].filter(Boolean).join(" ");
-    const initializer =
+  try {
+    const initialized =
       input.provider === "PAYSTACK"
         ? initializePaystackPayment({
-            email: requester.email,
+            email: draft.requesterEmail,
             amountNgn: env.RENT_SCORE_REQUEST_AMOUNT_NGN,
-            reference,
-            callbackUrl,
+            reference: draft.reference,
+            callbackUrl: draft.callbackUrl,
             metadata: {
               purpose: "RENT_SCORE_REQUEST",
-              proposedRenterId: proposedRenter.id,
+              proposedRenterId: draft.proposedRenterId,
               requestedByAccountId: input.publicAccountId
             }
           })
-        : initializeFlutterwavePayment({
-            email: requester.email,
-            name: fullName || requester.email,
-            phone: requester.phone,
+        : input.provider === "FLUTTERWAVE"
+        ? initializeFlutterwavePayment({
+            email: draft.requesterEmail,
+            name: draft.proposedRenterName || draft.requesterEmail,
+            phone: draft.requesterPhone,
             amountNgn: env.RENT_SCORE_REQUEST_AMOUNT_NGN,
-            reference,
-            callbackUrl
+            reference: draft.reference,
+            callbackUrl: draft.callbackUrl
+          })
+        : initializeMonnifyPayment({
+            email: draft.requesterEmail,
+            amountNgn: env.RENT_SCORE_REQUEST_AMOUNT_NGN,
+            reference: draft.reference,
+            callbackUrl: draft.callbackUrl
           });
-
-    const initialized = await initializer;
-    await tx.rentScorePayment.update({
-      where: { id: payment.id },
-      data: {
-        checkoutUrl: initialized.checkoutUrl,
-        gatewayReference: initialized.gatewayReference
-      }
+    const session = await initialized;
+    await prisma.$transaction(async (tx) => {
+      await tx.rentScorePayment.update({
+        where: { id: draft.paymentId },
+        data: {
+          status: "PENDING_ACTION",
+          checkoutUrl: session.checkoutUrl,
+          gatewayReference: session.gatewayReference
+        }
+      });
+      await notifyScorePayment(draft.paymentId, tx);
     });
-    await notifyScorePayment(payment.id, tx);
-
     return {
-      paymentId: payment.id,
+      paymentId: draft.paymentId,
       provider: input.provider,
       status: "PENDING_ACTION" as RentScorePaymentStatus,
       amountNgn: env.RENT_SCORE_REQUEST_AMOUNT_NGN,
       currency: "NGN",
-      reference,
-      checkoutUrl: initialized.checkoutUrl,
+      reference: draft.reference,
+      checkoutUrl: session.checkoutUrl,
       manualTransfer: null
     };
-  });
+  } catch (error) {
+    await prisma.$transaction(async (tx) => {
+      const result = await tx.rentScorePayment.updateMany({
+        where: { id: draft.paymentId, status: "PENDING" },
+        data: { status: "FAILED" }
+      });
+      if (result.count) await notifyScorePayment(draft.paymentId, tx);
+    });
+    throw error;
+  }
 }
 
 export async function createRenterRentScorePaymentSession(input: {
@@ -508,22 +745,23 @@ export async function createRenterRentScorePaymentSession(input: {
   provider: RentScorePaymentProvider;
   callbackPath?: string;
 }) {
+  ensureProviderEnabled(input.provider);
   const callbackPath = normalizePath(input.callbackPath || "/account/renter/buy-score");
-
-  return prisma.$transaction(async (tx) => {
+  const draft = await prisma.$transaction(async (tx) => {
     const renter = await getRenterBuyer(input.publicAccountId, tx);
+    await tx.$queryRaw`SELECT "id" FROM "PublicAccount" WHERE "id" = ${input.publicAccountId} FOR UPDATE`;
     const existingPayment = await tx.rentScorePayment.findFirst({
       where: {
         requestedByAccountId: input.publicAccountId,
         proposedRenterId: null,
         status: {
-          in: ["PENDING_ACTION", "AWAITING_MANUAL_CONFIRMATION"]
+          in: ["PENDING", "PENDING_ACTION", "AWAITING_MANUAL_CONFIRMATION"]
         }
       },
       orderBy: { createdAt: "desc" }
     });
 
-    if (existingPayment?.status === "PENDING_ACTION" || existingPayment?.status === "AWAITING_MANUAL_CONFIRMATION") {
+    if (existingPayment) {
       throw new AppError("A rent score payment is already in progress", 400, "VALIDATION_ERROR");
     }
 
@@ -537,82 +775,107 @@ export async function createRenterRentScorePaymentSession(input: {
         amountNgn: env.RENT_SCORE_REQUEST_AMOUNT_NGN,
         reference,
         callbackUrl,
-        status: input.provider === "MANUAL_TRANSFER" ? "AWAITING_MANUAL_CONFIRMATION" : "PENDING_ACTION",
+        status: "PENDING",
         metadata: {
           purpose: "SELF_SERVICE_RENT_SCORE"
         } as Prisma.JsonObject
       }
     });
-    await notifyScorePayment(payment.id, tx);
+    return {
+      paymentId: payment.id,
+      reference,
+      callbackUrl,
+      email: renter.email,
+      name: publicAccountDisplayName(renter),
+      phone: renter.phone
+    };
+  });
 
-    if (input.provider === "MANUAL_TRANSFER") {
-      const instructions = getManualTransferInstructions(reference);
+  if (input.provider === "MANUAL_TRANSFER") {
+    const instructions = getManualTransferInstructions(draft.reference);
+    await prisma.$transaction(async (tx) => {
       await tx.rentScorePayment.update({
-        where: { id: payment.id },
+        where: { id: draft.paymentId },
         data: {
-          manualTransferReference: reference,
-          metadata: {
-            purpose: "SELF_SERVICE_RENT_SCORE",
-            ...instructions
-          } as Prisma.JsonObject
+          status: "AWAITING_MANUAL_CONFIRMATION",
+          manualTransferReference: draft.reference,
+          metadata: { purpose: "SELF_SERVICE_RENT_SCORE", ...instructions } as Prisma.JsonObject
         }
       });
-    await notifyScorePayment(payment.id, tx);
+      await notifyScorePayment(draft.paymentId, tx);
+    });
+    return {
+      paymentId: draft.paymentId,
+      provider: input.provider,
+      status: "AWAITING_MANUAL_CONFIRMATION" as RentScorePaymentStatus,
+      amountNgn: env.RENT_SCORE_REQUEST_AMOUNT_NGN,
+      currency: "NGN",
+      reference: draft.reference,
+      checkoutUrl: null,
+      manualTransfer: instructions
+    };
+  }
 
-      return {
-        paymentId: payment.id,
-        provider: input.provider,
-        status: "AWAITING_MANUAL_CONFIRMATION" as RentScorePaymentStatus,
-        amountNgn: env.RENT_SCORE_REQUEST_AMOUNT_NGN,
-        currency: "NGN",
-        reference,
-        checkoutUrl: null,
-        manualTransfer: instructions
-      };
-    }
-
-    const fullName = renter.organizationName || [renter.firstName, renter.lastName].filter(Boolean).join(" ");
+  try {
     const initialized =
       input.provider === "PAYSTACK"
-        ? await initializePaystackPayment({
-            email: renter.email,
+        ? initializePaystackPayment({
+            email: draft.email,
             amountNgn: env.RENT_SCORE_REQUEST_AMOUNT_NGN,
-            reference,
-            callbackUrl,
+            reference: draft.reference,
+            callbackUrl: draft.callbackUrl,
             metadata: {
               purpose: "SELF_SERVICE_RENT_SCORE",
               publicAccountId: input.publicAccountId
             }
           })
-        : await initializeFlutterwavePayment({
-            email: renter.email,
-            name: fullName || renter.email,
-            phone: renter.phone,
+        : input.provider === "FLUTTERWAVE"
+        ? initializeFlutterwavePayment({
+            email: draft.email,
+            name: draft.name || draft.email,
+            phone: draft.phone,
             amountNgn: env.RENT_SCORE_REQUEST_AMOUNT_NGN,
-            reference,
-            callbackUrl
+            reference: draft.reference,
+            callbackUrl: draft.callbackUrl
+          })
+        : initializeMonnifyPayment({
+            email: draft.email,
+            amountNgn: env.RENT_SCORE_REQUEST_AMOUNT_NGN,
+            reference: draft.reference,
+            callbackUrl: draft.callbackUrl
           });
-
-    await tx.rentScorePayment.update({
-      where: { id: payment.id },
-      data: {
-        checkoutUrl: initialized.checkoutUrl,
-        gatewayReference: initialized.gatewayReference
-      }
+    const session = await initialized;
+    await prisma.$transaction(async (tx) => {
+      await tx.rentScorePayment.update({
+        where: { id: draft.paymentId },
+        data: {
+          status: "PENDING_ACTION",
+          checkoutUrl: session.checkoutUrl,
+          gatewayReference: session.gatewayReference
+        }
+      });
+      await notifyScorePayment(draft.paymentId, tx);
     });
-    await notifyScorePayment(payment.id, tx);
-
     return {
-      paymentId: payment.id,
+      paymentId: draft.paymentId,
       provider: input.provider,
       status: "PENDING_ACTION" as RentScorePaymentStatus,
       amountNgn: env.RENT_SCORE_REQUEST_AMOUNT_NGN,
       currency: "NGN",
-      reference,
-      checkoutUrl: initialized.checkoutUrl,
+      reference: draft.reference,
+      checkoutUrl: session.checkoutUrl,
       manualTransfer: null
     };
-  });
+  } catch (error) {
+    await prisma.$transaction(async (tx) => {
+      const result = await tx.rentScorePayment.updateMany({
+        where: { id: draft.paymentId, status: "PENDING" },
+        data: { status: "FAILED" }
+      });
+      if (result.count) await notifyScorePayment(draft.paymentId, tx);
+    });
+    throw error;
+  }
 }
 
 export async function verifyRentScorePayment(input: {
@@ -654,22 +917,18 @@ export async function verifyRentScorePayment(input: {
   const verification =
     payment.provider === "PAYSTACK"
       ? await verifyPaystackPayment(payment.reference, payment.amountNgn)
-      : await verifyFlutterwavePayment(payment.reference, payment.amountNgn);
+      : payment.provider === "FLUTTERWAVE"
+      ? await verifyFlutterwavePayment(payment.reference, payment.amountNgn)
+      : await verifyMonnifyPayment(payment.reference, payment.amountNgn);
 
   if (!verification.success) {
-    await prisma.rentScorePayment.update({
-      where: { id: payment.id },
-      data: {
-        status: "FAILED",
-        gatewayReference: verification.gatewayReference,
-        metadata: verification.rawPayload as Prisma.JsonObject
-      }
-    });
-    await notifyScorePayment(payment.id, prisma);
+    if (verification.pending) throw new AppError("Payment is still processing", 409, "PAYMENT_PENDING");
+    await finalizeWorkspaceGatewayPayment(payment.id, verification);
     throw new AppError("Payment was not completed successfully", 400, "PAYMENT_NOT_COMPLETED");
   }
 
   await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "RentScorePayment" WHERE "id" = ${payment.id} FOR UPDATE`;
     const refreshedPayment = await tx.rentScorePayment.findUniqueOrThrow({
       where: { id: payment.id }
     });
@@ -682,7 +941,7 @@ export async function verifyRentScorePayment(input: {
           paidAt: verification.paidAt,
           verifiedAt: new Date(),
           gatewayReference: verification.gatewayReference,
-          metadata: verification.rawPayload as Prisma.JsonObject
+          metadata: verification.metadata
         }
       });
     await notifyScorePayment(payment.id, tx);
@@ -726,34 +985,81 @@ export async function verifyRenterRentScorePayment(input: {
   const verification =
     payment.provider === "PAYSTACK"
       ? await verifyPaystackPayment(payment.reference, payment.amountNgn)
-      : await verifyFlutterwavePayment(payment.reference, payment.amountNgn);
+      : payment.provider === "FLUTTERWAVE"
+      ? await verifyFlutterwavePayment(payment.reference, payment.amountNgn)
+      : await verifyMonnifyPayment(payment.reference, payment.amountNgn);
 
   if (!verification.success) {
-    await prisma.rentScorePayment.update({
-      where: { id: payment.id },
-      data: {
-        status: "FAILED",
-        gatewayReference: verification.gatewayReference,
-        metadata: verification.rawPayload as Prisma.JsonObject
-      }
-    });
-    await notifyScorePayment(payment.id, prisma);
+    if (verification.pending) throw new AppError("Payment is still processing", 409, "PAYMENT_PENDING");
+    await finalizeRenterGatewayPayment(payment.id, verification);
     throw new AppError("Payment was not completed successfully", 400, "PAYMENT_NOT_COMPLETED");
   }
 
-  await prisma.rentScorePayment.update({
-    where: { id: payment.id },
-    data: {
-      status: "SUCCEEDED",
-      paidAt: verification.paidAt,
-      verifiedAt: new Date(),
-      gatewayReference: verification.gatewayReference,
-      metadata: verification.rawPayload as Prisma.JsonObject
-    }
-  });
-    await notifyScorePayment(payment.id, prisma);
+  await finalizeRenterGatewayPayment(payment.id, verification);
 
   return { success: true };
+}
+
+export async function processPaymentWebhook(provider: Extract<RentScorePaymentProvider, "PAYSTACK" | "FLUTTERWAVE" | "MONNIFY">, body: unknown) {
+  const root = asRecord(body);
+  const data = asRecord(root?.data) ?? asRecord(root?.eventData) ?? root;
+  const reference = provider === "PAYSTACK"
+    ? asRecord(data?.metadata)?.reference ?? data?.reference
+    : provider === "FLUTTERWAVE"
+    ? data?.tx_ref
+    : data?.paymentReference ?? asRecord(data?.payment)?.paymentReference;
+  if (typeof reference !== "string" || !reference) {
+    throw new AppError("Payment webhook reference is missing", 400, "INVALID_PAYMENT_WEBHOOK");
+  }
+  const payment = await prisma.rentScorePayment.findUnique({ where: { reference } });
+  if (!payment || payment.provider !== provider) {
+    throw new AppError("Payment webhook reference was not found", 404, "RENT_SCORE_PAYMENT_NOT_FOUND");
+  }
+  if (payment.status === "SUCCEEDED" || payment.status === "CANCELLED" || payment.status === "FAILED") return;
+
+  const verification = provider === "PAYSTACK"
+    ? await verifyPaystackPayment(reference, payment.amountNgn)
+    : provider === "FLUTTERWAVE"
+    ? await verifyFlutterwavePayment(reference, payment.amountNgn)
+    : await verifyMonnifyPayment(reference, payment.amountNgn);
+
+  if (payment.proposedRenterId) {
+    await finalizeWorkspaceGatewayPayment(payment.id, verification);
+  } else {
+    await finalizeRenterGatewayPayment(payment.id, verification);
+  }
+}
+
+async function finalizeWorkspaceGatewayPayment(paymentId: string, verification: GatewayVerification) {
+  await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "RentScorePayment" WHERE "id" = ${paymentId} FOR UPDATE`;
+    const payment = await tx.rentScorePayment.findUniqueOrThrow({ where: { id: paymentId } });
+    if (payment.status === "SUCCEEDED" || payment.status === "CANCELLED" || payment.status === "FAILED") return;
+    if (verification.pending) return;
+    if (!verification.success) {
+      await tx.rentScorePayment.update({ where: { id: payment.id }, data: { status: "FAILED", gatewayReference: verification.gatewayReference, metadata: verification.metadata } });
+      await notifyScorePayment(payment.id, tx);
+      return;
+    }
+    await tx.rentScorePayment.update({ where: { id: payment.id }, data: { paidAt: verification.paidAt, gatewayReference: verification.gatewayReference, metadata: verification.metadata } });
+    await createPaidScoreRequest(tx, { id: payment.id, proposedRenterId: payment.proposedRenterId!, requestedByAccountId: payment.requestedByAccountId, notes: payment.notes });
+  });
+}
+
+async function finalizeRenterGatewayPayment(paymentId: string, verification: GatewayVerification) {
+  await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "RentScorePayment" WHERE "id" = ${paymentId} FOR UPDATE`;
+    const payment = await tx.rentScorePayment.findUniqueOrThrow({ where: { id: paymentId } });
+    if (payment.status === "SUCCEEDED" || payment.status === "CANCELLED" || payment.status === "FAILED") return;
+    if (verification.pending) return;
+    await tx.rentScorePayment.update({
+      where: { id: payment.id },
+      data: verification.success
+        ? { status: "SUCCEEDED", paidAt: verification.paidAt, verifiedAt: new Date(), gatewayReference: verification.gatewayReference, metadata: verification.metadata }
+        : { status: "FAILED", gatewayReference: verification.gatewayReference, metadata: verification.metadata }
+    });
+    await notifyScorePayment(payment.id, tx);
+  });
 }
 
 export async function listManualRentScorePayments() {

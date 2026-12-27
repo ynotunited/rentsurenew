@@ -15,10 +15,10 @@ import {
   searchRenterShareRecipients,
   shareRenterScoreReport,
   requestLandlordReference,
-  updateRenterProfile,
-  submitRenterIdentityForReview
+  updateRenterProfile
 } from "./renter.service";
 import { createRenterRentScorePaymentSession, verifyRenterRentScorePayment } from "../score-payments/score-payments.service";
+import { refreshDojahNinVerification, startDojahNinVerification } from "../identity-verification/dojah.service";
 
 const router = Router();
 const nigeriaPhoneSchema = z.string().trim().regex(/^(?:0\d{10}|\+234\d{10})$/, "Use 09052222022 or +2349052222022.");
@@ -63,10 +63,7 @@ const updateProfileSchema = z.object({
   notes: optionalNullableProfileText(500)
 });
 
-const identitySchema = z.object({
-  verificationType: z.enum(["NIN", "BVN"]),
-  value: z.string().trim().min(11).max(20)
-});
+const identityVerificationStartSchema = z.object({ consent: z.literal(true) });
 
 const confirmPaymentSchema = z.object({
   paidAt: z.coerce.date().optional(),
@@ -115,7 +112,7 @@ const linkedPropertyResponseSchema = z.object({
 });
 
 const renterRentScorePaymentSessionSchema = z.object({
-  provider: z.enum(["PAYSTACK", "FLUTTERWAVE", "MANUAL_TRANSFER"]),
+  provider: z.enum(["PAYSTACK", "FLUTTERWAVE", "MONNIFY", "MANUAL_TRANSFER"]),
   callbackPath: z.string().trim().min(1).max(240).optional()
 });
 
@@ -168,18 +165,19 @@ router.post("/renter/profile/passport-photo", async (req, res, next) => {
   }
 });
 
-router.post("/renter/identity", async (req, res, next) => {
+router.post("/renter/identity/verification", async (req, res, next) => {
   try {
-    const body = identitySchema.parse(req.body);
-    const result = await submitRenterIdentityForReview({
-      publicAccountId: req.user!.userId,
-      verificationType: body.verificationType,
-      value: body.value
-    });
-    res.json(result);
+    const body = identityVerificationStartSchema.parse(req.body);
+    res.status(201).json(await startDojahNinVerification({ publicAccountId: req.user!.userId, consent: body.consent }));
   } catch (error) {
-    next(error instanceof z.ZodError ? new AppError(error.issues[0]?.message ?? "Invalid identity payload", 400, "VALIDATION_ERROR") : error);
+    next(error instanceof z.ZodError ? new AppError(error.issues[0]?.message ?? "Identity verification consent is required", 400, "VALIDATION_ERROR") : error);
   }
+});
+
+router.get("/renter/identity/verification", async (req, res, next) => {
+  try {
+    res.json(await refreshDojahNinVerification({ publicAccountId: req.user!.userId }));
+  } catch (error) { next(error); }
 });
 
 router.post("/renter/payment-schedules/:paymentScheduleId/confirm", async (req, res, next) => {
