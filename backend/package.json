@@ -10,7 +10,7 @@
     "start": "node dist/server.js",
     "build": "prisma migrate deploy && tsc -p tsconfig.json",
     "lint": "tsc --noEmit",
-    "build:worker": "esbuild src/worker.ts --bundle --platform=browser --format=esm --target=es2022 --packages=external --outfile=dist/worker.js",
+    "build:worker": "node scripts/prepare-workers-deps.js && esbuild src/worker.ts --bundle --platform=browser --format=esm --target=es2022 --packages=external --outfile=dist/worker.js",
     "prisma:gen": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
     "seed:demo": "ts-node-dev --exit-child --transpile-only src/scripts/seed-demo-accounts.ts",
